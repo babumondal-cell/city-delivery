@@ -1,1 +1,18 @@
+# dependencies
 /node_modules
+
+# next.js build & caches
+/.next/
+/out/
+/build
+
+# vercel & local env
+.vercel
+.env*.local
+
+# typescript
+*.tsbuildinfo
+
+# editor / tools
+.qodo/
+

@@ -1,3 +1,0 @@
-module.exports=[(()=>{"use strict";return[60168,a=>{var b=a.i(7997),c=a.i(31179);a.s(["default",0,function(){return(0,b.jsx)(c.GameViewport,{})}])},33622,a=>{let b=(0,a.i(11857).registerClientReference)(function(){throw Error("Attempted to call GameViewport() from the server but GameViewport is on the client. It's not possible to invoke a client function from the server, it can only be rendered as a Component or passed to props of a Client Component.")},"[project]/src/components/game/GameViewport.tsx","GameViewport");a.s(["GameViewport",0,b])},31179,a=>{var b=a.i(33622);a.n(b)}]})(),28004,function(a){a.n(a.i(60168))}];
-
-//# sourceMappingURL=src_0tablrsh7ktw9._.js.map
