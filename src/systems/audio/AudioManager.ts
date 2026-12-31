@@ -1,5 +1,16 @@
 import { clamp } from "@/utils/math";
 
+export interface AudioLoadError {
+  path: string;
+  filename: string;
+  message: string;
+}
+
+export interface AudioBufferLoadResult {
+  buffer: AudioBuffer | null;
+  error: AudioLoadError | null;
+}
+
 export interface AudioManifest {
   version: number;
   voiceSource?: string;
@@ -33,13 +44,14 @@ export class AudioManager {
   private noiseBuffer: AudioBuffer | null = null;
 
   private bufferCache = new Map<string, AudioBuffer>();
-  private loadingPromises = new Map<string, Promise<AudioBuffer | null>>();
+  private loadingPromises = new Map<string, Promise<AudioBufferLoadResult>>();
   private installedFiles = new Set<string>();
   private musicTracks: AudioManifest["musicTracks"] = [];
   private manifestLoaded = false;
   private manifestPromise: Promise<void> | null = null;
   private currentMusicSrc: AudioBufferSourceNode | null = null;
   private currentMusicPath: string | null = null;
+  private lastErrorInfo: AudioLoadError | null = null;
 
   private isDucked = false;
   private voiceSourceLabel = "";
@@ -102,6 +114,16 @@ export class AudioManager {
 
   get isManifestReady(): boolean {
     return this.manifestLoaded;
+  }
+
+  get lastError(): AudioLoadError | null {
+    return this.lastErrorInfo;
+  }
+
+  clearLastError(): void {
+    if (!this.lastErrorInfo) return;
+    this.lastErrorInfo = null;
+    this.emitStatus();
   }
 
   hasFile(path: string): boolean {
@@ -233,33 +255,56 @@ export class AudioManager {
 
   /**
    * Fetch & decode an AudioBuffer once, caching the result so repeated plays never re-fetch.
-   * Only attempts network fetch if listed in `/audio/manifest.json`.
+   * Reports exact filename & error when loading or decoding fails (never silently swallows).
    */
-  async getOrLoadBuffer(path: string): Promise<AudioBuffer | null> {
+  async getOrLoadBufferDetailed(path: string, allowUnlisted = false): Promise<AudioBufferLoadResult> {
+    const filename = path.split("/").pop() || path;
     const cached = this.bufferCache.get(path);
-    if (cached) return cached;
+    if (cached) return { buffer: cached, error: null };
 
     if (!this.manifestLoaded) {
       await this.loadManifest();
     }
-    if (!this.installedFiles.has(path) || !this.ctx) {
-      return null;
+    if (!this.ctx) {
+      const error = { path, filename, message: "AudioContext is not initialized yet." };
+      return { buffer: null, error };
+    }
+    if (!allowUnlisted && !this.installedFiles.has(path)) {
+      const error = {
+        path,
+        filename,
+        message: `File not registered in /audio/manifest.json (missing upload or not installed).`,
+      };
+      this.lastErrorInfo = error;
+      this.emitStatus();
+      return { buffer: null, error };
     }
 
     const inFlight = this.loadingPromises.get(path);
     if (inFlight) return inFlight;
 
-    const p = (async () => {
+    const p = (async (): Promise<AudioBufferLoadResult> => {
       try {
         const res = await fetch(path);
-        if (!res.ok) return null;
+        if (!res.ok) {
+          const error = { path, filename, message: `HTTP ${res.status} (${res.statusText || "Failed to fetch"})` };
+          this.lastErrorInfo = error;
+          this.emitStatus();
+          return { buffer: null, error };
+        }
         const arr = await res.arrayBuffer();
-        if (!this.ctx) return null;
+        if (!this.ctx) {
+          return { buffer: null, error: { path, filename, message: "AudioContext closed while loading." } };
+        }
         const decoded = await this.ctx.decodeAudioData(arr);
         this.bufferCache.set(path, decoded);
-        return decoded;
-      } catch {
-        return null;
+        return { buffer: decoded, error: null };
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Failed to decode MP3 audio data.";
+        const error = { path, filename, message };
+        this.lastErrorInfo = error;
+        this.emitStatus();
+        return { buffer: null, error };
       } finally {
         this.loadingPromises.delete(path);
       }
@@ -267,6 +312,11 @@ export class AudioManager {
 
     this.loadingPromises.set(path, p);
     return p;
+  }
+
+  async getOrLoadBuffer(path: string): Promise<AudioBuffer | null> {
+    const res = await this.getOrLoadBufferDetailed(path, false);
+    return res.buffer;
   }
 
   preloadPaths(paths: string[]): void {

@@ -7,6 +7,13 @@ import {
   CameraPresetId,
 } from "@/data/scooterConfig";
 import { DEFAULT_VOICE_PACK_ID, VoicePackId } from "@/data/audio/voicePacks";
+import { DialogueEventId } from "@/data/audio/dialogueDefinitions";
+import {
+  createDefaultVoiceAssignments,
+  mergeVoiceAssignments,
+  RecordingRightsMetadata,
+  VoiceAssignmentsMap,
+} from "@/data/audio/voiceAssignments";
 import {
   CHARACTER_MAP,
   CharacterCustomization,
@@ -25,7 +32,8 @@ import { clamp } from "@/utils/math";
 export type GameMode = "menu" | "playing";
 export type PlayMode = "race" | "free_ride";
 
-const SAVE_KEY = "city-delivery-rush-save-v3";
+const SAVE_KEY = "city-delivery-rush-save-v4";
+const LEGACY_SAVE_KEY_V3 = "city-delivery-rush-save-v3";
 
 export interface CustomPortraitMeta {
   filename: string;
@@ -53,6 +61,7 @@ interface PersistedSave {
   voicePackId: VoicePackId;
   useSpeechFallback: boolean;
   subtitlesEnabled: boolean;
+  voiceAssignments: VoiceAssignmentsMap;
 
   // Garage / Progression prefs (NO large binary blobs here — binaries live in IndexedDB!)
   coins: number;
@@ -86,8 +95,9 @@ const DEFAULT_SAVE: PersistedSave = {
   sfxVolume: 0.85,
   musicVolume: 0.55,
   voicePackId: DEFAULT_VOICE_PACK_ID,
-  useSpeechFallback: false, // Real Hindi MP3 clips play by default — no robotic browser TTS!
-  subtitlesEnabled: false, // Optional captions OFF by default so voice audio is primary!
+  useSpeechFallback: false, // Strictly real MP3 clips — zero robotic browser TTS fallback!
+  subtitlesEnabled: true, // Synced compact subtitle pill ON (toggleable anytime in VOICES)
+  voiceAssignments: createDefaultVoiceAssignments(),
 
   coins: 1000,
   selectedCharacterId: "raju_rush",
@@ -107,28 +117,62 @@ const DEFAULT_SAVE: PersistedSave = {
 function loadSave(): PersistedSave {
   if (typeof window === "undefined") return DEFAULT_SAVE;
   try {
-    const raw = window.localStorage.getItem(SAVE_KEY);
-    if (!raw) return DEFAULT_SAVE;
-    const parsed = JSON.parse(raw) as Partial<PersistedSave>;
-    return {
-      ...DEFAULT_SAVE,
-      ...parsed,
-      masterVolume: clamp(parsed.masterVolume ?? DEFAULT_SAVE.masterVolume, 0, 1),
-      dialogueVolume: clamp(parsed.dialogueVolume ?? DEFAULT_SAVE.dialogueVolume, 0, 1),
-      sfxVolume: clamp(parsed.sfxVolume ?? DEFAULT_SAVE.sfxVolume, 0, 1),
-      musicVolume: clamp(parsed.musicVolume ?? DEFAULT_SAVE.musicVolume, 0, 1),
-      unlockedCharacters: Array.isArray(parsed.unlockedCharacters)
-        ? Array.from(new Set([...defaultUnlockedIds(), ...parsed.unlockedCharacters]))
-        : defaultUnlockedIds(),
-      unlockedScooters: Array.isArray(parsed.unlockedScooters)
-        ? Array.from(new Set(["city_classic" as ScooterModelId, ...parsed.unlockedScooters]))
-        : ["city_classic"],
-      upgrades: {
-        city_classic: { ...DEFAULT_UPGRADES.city_classic, ...(parsed.upgrades?.city_classic ?? {}) },
-        bazaar_turbo: { ...DEFAULT_UPGRADES.bazaar_turbo, ...(parsed.upgrades?.bazaar_turbo ?? {}) },
-        highway_spark: { ...DEFAULT_UPGRADES.highway_spark, ...(parsed.upgrades?.highway_spark ?? {}) },
-      },
-    };
+    const rawV4 = window.localStorage.getItem(SAVE_KEY);
+    if (rawV4) {
+      const parsed = JSON.parse(rawV4) as Partial<PersistedSave>;
+      return {
+        ...DEFAULT_SAVE,
+        ...parsed,
+        useSpeechFallback: false,
+        masterVolume: clamp(parsed.masterVolume ?? DEFAULT_SAVE.masterVolume, 0, 1),
+        dialogueVolume: clamp(parsed.dialogueVolume ?? DEFAULT_SAVE.dialogueVolume, 0, 1),
+        sfxVolume: clamp(parsed.sfxVolume ?? DEFAULT_SAVE.sfxVolume, 0, 1),
+        musicVolume: clamp(parsed.musicVolume ?? DEFAULT_SAVE.musicVolume, 0, 1),
+        voiceAssignments: mergeVoiceAssignments(parsed.voiceAssignments),
+        unlockedCharacters: Array.isArray(parsed.unlockedCharacters)
+          ? Array.from(new Set([...defaultUnlockedIds(), ...parsed.unlockedCharacters]))
+          : defaultUnlockedIds(),
+        unlockedScooters: Array.isArray(parsed.unlockedScooters)
+          ? Array.from(new Set(["city_classic" as ScooterModelId, ...parsed.unlockedScooters]))
+          : ["city_classic"],
+        upgrades: {
+          city_classic: { ...DEFAULT_UPGRADES.city_classic, ...(parsed.upgrades?.city_classic ?? {}) },
+          bazaar_turbo: { ...DEFAULT_UPGRADES.bazaar_turbo, ...(parsed.upgrades?.bazaar_turbo ?? {}) },
+          highway_spark: { ...DEFAULT_UPGRADES.highway_spark, ...(parsed.upgrades?.highway_spark ?? {}) },
+        },
+      };
+    }
+    // Preserve player coins/unlocks/city from v3 save while switching voice packs to uploaded Hindi memes
+    const rawV3 = window.localStorage.getItem(LEGACY_SAVE_KEY_V3);
+    if (rawV3) {
+      const old = JSON.parse(rawV3) as Partial<PersistedSave>;
+      const charSpec = old.selectedCharacterId ? CHARACTER_MAP[old.selectedCharacterId] : undefined;
+      return {
+        ...DEFAULT_SAVE,
+        coins: typeof old.coins === "number" ? old.coins : DEFAULT_SAVE.coins,
+        selectedCharacterId: old.selectedCharacterId ?? DEFAULT_SAVE.selectedCharacterId,
+        voicePackId: charSpec?.voicePackId ?? DEFAULT_VOICE_PACK_ID,
+        unlockedCharacters: Array.isArray(old.unlockedCharacters)
+          ? Array.from(new Set([...defaultUnlockedIds(), ...old.unlockedCharacters]))
+          : defaultUnlockedIds(),
+        unlockedScooters: Array.isArray(old.unlockedScooters)
+          ? Array.from(new Set(["city_classic" as ScooterModelId, ...old.unlockedScooters]))
+          : ["city_classic"],
+        customizations: old.customizations ?? {},
+        upgrades: {
+          city_classic: { ...DEFAULT_UPGRADES.city_classic, ...(old.upgrades?.city_classic ?? {}) },
+          bazaar_turbo: { ...DEFAULT_UPGRADES.bazaar_turbo, ...(old.upgrades?.bazaar_turbo ?? {}) },
+          highway_spark: { ...DEFAULT_UPGRADES.highway_spark, ...(old.upgrades?.highway_spark ?? {}) },
+        },
+        selectedCityId: old.selectedCityId ?? DEFAULT_SAVE.selectedCityId,
+        discoveredLandmarks: Array.isArray(old.discoveredLandmarks) ? old.discoveredLandmarks : [],
+        playMode: old.playMode ?? DEFAULT_SAVE.playMode,
+        customPortraitMeta: old.customPortraitMeta ?? null,
+        customModelMeta: old.customModelMeta ?? null,
+        useCustomModelInRace: Boolean(old.useCustomModelInRace),
+      };
+    }
+    return DEFAULT_SAVE;
   } catch {
     return DEFAULT_SAVE;
   }
@@ -145,8 +189,9 @@ function persistSave(s: GameStoreState): void {
     sfxVolume: s.sfxVolume,
     musicVolume: s.musicVolume,
     voicePackId: s.voicePackId,
-    useSpeechFallback: s.useSpeechFallback,
+    useSpeechFallback: false,
     subtitlesEnabled: s.subtitlesEnabled,
+    voiceAssignments: s.voiceAssignments,
     coins: s.coins,
     selectedCharacterId: s.selectedCharacterId,
     unlockedCharacters: s.unlockedCharacters,
@@ -209,6 +254,11 @@ interface GameStoreState extends PersistedSave {
   setVoicePackId: (id: VoicePackId) => void;
   setUseSpeechFallback: (enabled: boolean) => void;
   setSubtitlesEnabled: (enabled: boolean) => void;
+  setMemeClipEnabled: (recordingId: string, enabled: boolean) => void;
+  toggleMemeClipCharacter: (recordingId: string, charId: string) => void;
+  toggleMemeClipEvent: (recordingId: string, eventId: DialogueEventId) => void;
+  updateMemeClipRights: (recordingId: string, patch: Partial<RecordingRightsMetadata>) => void;
+  resetVoiceAssignments: () => void;
   hydrateSave: () => void;
 
   // Garage / Character / Customization / Upgrades
@@ -315,6 +365,70 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
   setSubtitlesEnabled: (subtitlesEnabled) => {
     set({ subtitlesEnabled });
+    persistSave(get());
+  },
+  setMemeClipEnabled: (recordingId, enabled) => {
+    set((s) => {
+      const cur = s.voiceAssignments[recordingId];
+      if (!cur) return s;
+      return {
+        voiceAssignments: {
+          ...s.voiceAssignments,
+          [recordingId]: { ...cur, enabled },
+        },
+      };
+    });
+    persistSave(get());
+  },
+  toggleMemeClipCharacter: (recordingId, charId) => {
+    set((s) => {
+      const cur = s.voiceAssignments[recordingId];
+      if (!cur) return s;
+      const exists = cur.characterIds.includes(charId);
+      const characterIds = exists
+        ? cur.characterIds.filter((id) => id !== charId)
+        : [...cur.characterIds, charId];
+      return {
+        voiceAssignments: {
+          ...s.voiceAssignments,
+          [recordingId]: { ...cur, characterIds },
+        },
+      };
+    });
+    persistSave(get());
+  },
+  toggleMemeClipEvent: (recordingId, eventId) => {
+    set((s) => {
+      const cur = s.voiceAssignments[recordingId];
+      if (!cur) return s;
+      const exists = cur.eventIds.includes(eventId);
+      const eventIds = exists
+        ? cur.eventIds.filter((id) => id !== eventId)
+        : [...cur.eventIds, eventId];
+      return {
+        voiceAssignments: {
+          ...s.voiceAssignments,
+          [recordingId]: { ...cur, eventIds },
+        },
+      };
+    });
+    persistSave(get());
+  },
+  updateMemeClipRights: (recordingId, patch) => {
+    set((s) => {
+      const cur = s.voiceAssignments[recordingId];
+      if (!cur) return s;
+      return {
+        voiceAssignments: {
+          ...s.voiceAssignments,
+          [recordingId]: { ...cur, rights: { ...cur.rights, ...patch } },
+        },
+      };
+    });
+    persistSave(get());
+  },
+  resetVoiceAssignments: () => {
+    set({ voiceAssignments: createDefaultVoiceAssignments() });
     persistSave(get());
   },
   hydrateSave: () => {

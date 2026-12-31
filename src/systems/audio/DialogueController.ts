@@ -1,7 +1,14 @@
 import { DIALOGUE_EVENTS, DialogueEventId, SoundEffectId } from "@/data/audio/dialogueDefinitions";
 import { DialogueLine, VOICE_PACKS, VoicePackId } from "@/data/audio/voicePacks";
+import {
+  createDefaultVoiceAssignments,
+  isMemePackId,
+  UPLOADED_MEME_MAP,
+  VoiceAssignmentsMap,
+} from "@/data/audio/voiceAssignments";
 import { AudioManager } from "./AudioManager";
 import { MemeSoundManager } from "./MemeSoundManager";
+import { MemeVoiceManager } from "./MemeVoiceManager";
 import { VoiceManager, VoicePlaybackMode } from "./VoiceManager";
 
 export interface SubtitlePayload {
@@ -22,21 +29,31 @@ export interface TriggerOptions {
   force?: boolean;
   /** Play only the meme SFX without speaking a dialogue line */
   sfxOnly?: boolean;
-  /** Specific rider voice pack override (useful for AI rivals in Phase 3!) */
+  /** Specific rider voice pack override */
   packId?: VoicePackId;
+  /** Specific rider character ID (used for character-mapped uploaded Hindi meme MP3s & AI rivals) */
+  characterId?: string;
+  /** Priority override (lets AI rival clips yield gracefully to player lines) */
+  priorityOverride?: number;
   /** SFX loudness multiplier */
   intensity?: number;
+  /** Display label override in subtitle pill */
+  speakerLabel?: string;
 }
 
 /**
- * Coordinates real gameplay events -> non-repeating dialogue selection -> meme SFX + voice + subtitles.
+ * Coordinates real gameplay events -> uploaded Hindi meme MP3 clips (or legacy pack MP3s) -> meme SFX + synced subtitles.
+ * NEVER uses TTS substitution for uploaded meme recordings.
  */
 export class DialogueController {
   readonly audio: AudioManager;
   readonly voice: VoiceManager;
   readonly sfx: MemeSoundManager;
+  readonly memes = new MemeVoiceManager();
 
-  private activePackId: VoicePackId = "raju_hero";
+  private activePackId: VoicePackId = "meme_raju";
+  private activeCharacterId = "raju_rush";
+  private memeAssignments: VoiceAssignmentsMap = createDefaultVoiceAssignments();
   private useSpeechFallback = false;
   private subtitlesEnabled = false;
 
@@ -47,29 +64,42 @@ export class DialogueController {
   private subtitleSeq = 0;
 
   private onSubtitle?: (payload: SubtitlePayload | null) => void;
+  private onAudioError?: (filename: string, message: string) => void;
   private subtitleClearTimer: number | null = null;
 
   constructor(
     audio: AudioManager,
-    onSubtitle?: (payload: SubtitlePayload | null) => void
+    onSubtitle?: (payload: SubtitlePayload | null) => void,
+    onAudioError?: (filename: string, message: string) => void
   ) {
     this.audio = audio;
     this.voice = new VoiceManager(audio);
     this.sfx = new MemeSoundManager(audio);
     this.onSubtitle = onSubtitle;
+    this.onAudioError = onAudioError;
   }
 
   configure(opts: {
     packId?: VoicePackId;
+    characterId?: string;
+    memeAssignments?: VoiceAssignmentsMap;
     useSpeechFallback?: boolean;
     subtitlesEnabled?: boolean;
   }): void {
     if (opts.packId && opts.packId !== this.activePackId) {
       this.activePackId = opts.packId;
-      this.preloadFullPack(opts.packId);
+      if (!isMemePackId(opts.packId)) {
+        this.preloadFullPack(opts.packId);
+      }
+    }
+    if (opts.characterId) {
+      this.activeCharacterId = opts.characterId;
+    }
+    if (opts.memeAssignments) {
+      this.memeAssignments = opts.memeAssignments;
     }
     if (typeof opts.useSpeechFallback === "boolean") {
-      this.useSpeechFallback = opts.useSpeechFallback;
+      this.useSpeechFallback = false; // Keep real MP3-only playback (no TTS replacement)
     }
     if (typeof opts.subtitlesEnabled === "boolean") {
       this.subtitlesEnabled = opts.subtitlesEnabled;
@@ -81,7 +111,11 @@ export class DialogueController {
 
   preloadInitial(): void {
     this.sfx.preloadFrequent();
-    this.preloadFullPack(this.activePackId);
+    // Preload all 11 uploaded Hindi meme MP3s (~572 KB total) so gameplay reactions fire instantaneously
+    this.audio.preloadPaths(this.memes.getAllInstalledPaths());
+    if (!isMemePackId(this.activePackId)) {
+      this.preloadFullPack(this.activePackId);
+    }
   }
 
   /** Preload ALL lines of the active voice pack (~400 KB) so every gameplay event plays instantaneously! */
@@ -161,9 +195,70 @@ export class DialogueController {
     }
 
     const packId = opts.packId ?? this.activePackId;
+    const charId = opts.characterId ?? this.activeCharacterId;
     const pack = VOICE_PACKS[packId];
+    if (!pack) return null;
+
+    // 1. Uploaded Hindi Meme MP3 system (when active pack is one of the 5 meme packs)
+    if (isMemePackId(packId)) {
+      const resolved = this.memes.resolve({
+        assignments: this.memeAssignments,
+        eventId,
+        characterId: charId,
+        packId,
+      });
+
+      if (resolved.missingError) {
+        this.onAudioError?.(
+          "Missing Uploaded MP3",
+          resolved.missingError
+        );
+      }
+
+      const rec = resolved.recording;
+      if (!rec) return null;
+
+      if (opts.force) {
+        this.voice.stop();
+      }
+
+      const started = this.voice.playDirectClip({
+        recordingId: rec.id,
+        audioPath: rec.audioPath,
+        filename: rec.filename,
+        priority: opts.force ? 200 : opts.priorityOverride ?? meta.priority,
+        onStart: (durationMs) => {
+          if (this.subtitlesEnabled) {
+            this.emitSubtitle({
+              id: ++this.subtitleSeq,
+              packId: pack.id,
+              characterName: opts.speakerLabel ?? pack.name,
+              badgeColor: pack.badgeColor,
+              eventId,
+              eventLabel: meta.label,
+              text: rec.dialogueText,
+              direction: rec.filename,
+              mode: "recorded",
+              durationMs: durationMs + 250,
+            });
+          }
+        },
+        onError: (filename, message) => {
+          this.onAudioError?.(filename, message);
+        },
+      });
+
+      if (started) {
+        this.lastEventTime.set(eventId, nowSec);
+        this.lastGlobalVoiceTime = nowSec;
+        return "recorded";
+      }
+      return null;
+    }
+
+    // 2. Legacy regional MP3 packs (Bengali / English / Original Hindi) — zero TTS fallback
     const line = this.pickLine(packId, eventId);
-    if (!pack || !line) return null;
+    if (!line) return null;
 
     // If manually forced (e.g. "Test Voice" button), preempt anything currently speaking
     if (opts.force) {
@@ -173,14 +268,14 @@ export class DialogueController {
     const mode = this.voice.play({
       pack,
       line,
-      priority: opts.force ? 200 : meta.priority,
-      useSpeechFallback: this.useSpeechFallback,
+      priority: opts.force ? 200 : opts.priorityOverride ?? meta.priority,
+      useSpeechFallback: false,
       onStart: (actualMode) => {
         if (this.subtitlesEnabled) {
           this.emitSubtitle({
             id: ++this.subtitleSeq,
             packId: pack.id,
-            characterName: pack.name,
+            characterName: opts.speakerLabel ?? pack.name,
             badgeColor: pack.badgeColor,
             eventId,
             eventLabel: meta.label,
@@ -199,6 +294,72 @@ export class DialogueController {
     }
 
     return mode;
+  }
+
+  /** Play a specific uploaded Hindi meme MP3 from the VOICES menu (even if disabled for auto-events). */
+  previewRecording(recordingId: string): void {
+    const rec = UPLOADED_MEME_MAP[recordingId];
+    if (!rec) {
+      this.onAudioError?.(recordingId, "Unknown recording ID.");
+      return;
+    }
+    if (rec.missing) {
+      const msg = rec.missingReason ?? "File was not included in the uploaded batch.";
+      this.onAudioError?.(rec.filename, msg);
+      return;
+    }
+    this.voice.stop();
+    this.voice.playDirectClip({
+      recordingId: rec.id,
+      audioPath: rec.audioPath,
+      filename: rec.filename,
+      priority: 250,
+      onStart: (durationMs) => {
+        if (this.subtitlesEnabled) {
+          this.emitSubtitle({
+            id: ++this.subtitleSeq,
+            packId: rec.defaultPackId,
+            characterName: rec.title,
+            badgeColor: "#ff9f1c",
+            eventId: "race_start",
+            eventLabel: "Preview",
+            text: rec.dialogueText,
+            direction: rec.filename,
+            mode: "recorded",
+            durationMs: durationMs + 250,
+          });
+        }
+      },
+      onError: (filename, message) => {
+        this.onAudioError?.(filename, message);
+      },
+    });
+  }
+
+  /** Preview the signature clip for a character or meme pack in Garage / Voices menu. */
+  previewPackOrCharacter(packId: VoicePackId, characterId?: string): void {
+    if (isMemePackId(packId)) {
+      const sig = this.memes.pickSignatureForPack({
+        assignments: this.memeAssignments,
+        packId,
+        characterId,
+      });
+      if (sig) {
+        this.previewRecording(sig.id);
+        return;
+      }
+      this.onAudioError?.(
+        packId,
+        "No installed MP3 recording is currently assigned to this character/pack."
+      );
+      return;
+    }
+    this.triggerEvent("race_start", { force: true, packId, characterId });
+  }
+
+  stopVoice(): void {
+    this.voice.stop();
+    this.clearSubtitle();
   }
 
   private emitSubtitle(payload: SubtitlePayload): void {

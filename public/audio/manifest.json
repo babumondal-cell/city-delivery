@@ -1,7 +1,18 @@
 {
-  "version": 3,
-  "voiceSource": "edge-tts generic neural Hindi (hi-IN), Bengali (bn-IN) & Indian English (en-IN) voices mastered with ffmpeg",
+  "version": 4,
+  "voiceSource": "11 user-uploaded Hindi meme MP3 clips (public/audio/memes/hindi/) + optional regional packs",
   "installedFiles": [
+    "/audio/memes/hindi/bolo-zubaan-kesari-ajay-devgan-made-with-Voicemod.mp3",
+    "/audio/memes/hindi/hindi-meme---cheating-karta-hai-tu-made-with-Voicemod.mp3",
+    "/audio/memes/hindi/hindi-meme---gajab-bejjati-hai-made-with-Voicemod.mp3",
+    "/audio/memes/hindi/hindi-meme---hey-bhagwan-kya-zulum-hai-made-with-Voicemod.mp3",
+    "/audio/memes/hindi/hindi-meme---wah-kya-scene-hai-made-with-Voicemod.mp3",
+    "/audio/memes/hindi/hindi-meme---ye-hamara-area-hai-made-with-Voicemod.mp3",
+    "/audio/memes/hindi/hindi-meme---ye-pubg-wala-hai-kya-made-with-Voicemod.mp3",
+    "/audio/memes/hindi/jalwa-hai-hamara-meme-audio-download-mp3-pagalworld-made-with-Voicemod.mp3",
+    "/audio/memes/hindi/kon-he-ya-log-made-with-Voicemod.mp3",
+    "/audio/memes/hindi/laude-ne-bhojyam-made-with-Voicemod.mp3",
+    "/audio/memes/hindi/tejashwi-log-made-with-Voicemod.mp3",
     "/audio/dialogues/boudi_bengali/acceleration_boost_01.mp3",
     "/audio/dialogues/boudi_bengali/air_time_01.mp3",
     "/audio/dialogues/boudi_bengali/bonus_reward_01.mp3",
@@ -265,5 +276,24 @@
     "/audio/dialogues/rocky_english/winning_01.mp3",
     "/audio/dialogues/rocky_english/winning_02.mp3"
   ],
-  "musicTracks": []
+  "musicTracks": [],
+  "uploadedMemeFiles": [
+    "/audio/memes/hindi/bolo-zubaan-kesari-ajay-devgan-made-with-Voicemod.mp3",
+    "/audio/memes/hindi/hindi-meme---cheating-karta-hai-tu-made-with-Voicemod.mp3",
+    "/audio/memes/hindi/hindi-meme---gajab-bejjati-hai-made-with-Voicemod.mp3",
+    "/audio/memes/hindi/hindi-meme---hey-bhagwan-kya-zulum-hai-made-with-Voicemod.mp3",
+    "/audio/memes/hindi/hindi-meme---wah-kya-scene-hai-made-with-Voicemod.mp3",
+    "/audio/memes/hindi/hindi-meme---ye-hamara-area-hai-made-with-Voicemod.mp3",
+    "/audio/memes/hindi/hindi-meme---ye-pubg-wala-hai-kya-made-with-Voicemod.mp3",
+    "/audio/memes/hindi/jalwa-hai-hamara-meme-audio-download-mp3-pagalworld-made-with-Voicemod.mp3",
+    "/audio/memes/hindi/kon-he-ya-log-made-with-Voicemod.mp3",
+    "/audio/memes/hindi/laude-ne-bhojyam-made-with-Voicemod.mp3",
+    "/audio/memes/hindi/tejashwi-log-made-with-Voicemod.mp3"
+  ],
+  "missingUploads": [
+    {
+      "filename": "hindi-meme---kya-soch-hai-re-teri-made-with-Voicemod.mp3",
+      "reason": "Not present in uploaded files (uploaded slot #6 was a byte-identical duplicate of hindi-meme---wah-kya-scene-hai-made-with-Voicemod.mp3, SHA-256 7c0f7a40bb3cad90)."
+    }
+  ]
 }

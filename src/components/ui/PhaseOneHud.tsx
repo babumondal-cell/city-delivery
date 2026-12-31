@@ -26,7 +26,12 @@ import { CityLandmark } from "@/data/cities/types";
 import { DialogueEventId } from "@/data/audio/dialogueDefinitions";
 import { VoicePackId } from "@/data/audio/voicePacks";
 import { getEffectiveCustomization, useGameStore } from "@/store/gameStore";
-import { AudioSystemStatus, DiscoveryToast, HudSnapshot } from "@/systems/gameEngine";
+import {
+  AudioErrorToast,
+  AudioSystemStatus,
+  DiscoveryToast,
+  HudSnapshot,
+} from "@/systems/gameEngine";
 import { SubtitlePayload } from "@/systems/audio/DialogueController";
 import { TouchInputState } from "@/systems/input/inputManager";
 import { SpeedLines } from "./SpeedLines";
@@ -43,12 +48,16 @@ interface PhaseOneHudProps {
   subtitle: SubtitlePayload | null;
   discovery: DiscoveryToast | null;
   audioStatus: AudioSystemStatus;
+  audioError: AudioErrorToast | null;
   minimapRef: React.MutableRefObject<MinimapFrameData>;
   onStart: () => void;
   onReset: () => void;
   onTouchControl: (key: keyof TouchInputState, pressed: boolean) => void;
   onTestEvent: (eventId: DialogueEventId) => void;
-  onTestVoice: (packId: VoicePackId) => void;
+  onTestVoice: (packId: VoicePackId, characterId?: string) => void;
+  onPreviewRecording: (recordingId: string) => void;
+  onStopVoice: () => void;
+  onDismissAudioError: () => void;
   onSelectWaypoint: (lm: CityLandmark | null) => void;
 }
 
@@ -67,12 +76,16 @@ export function PhaseOneHud({
   subtitle,
   discovery,
   audioStatus,
+  audioError,
   minimapRef,
   onStart,
   onReset,
   onTouchControl,
   onTestEvent,
   onTestVoice,
+  onPreviewRecording,
+  onStopVoice,
+  onDismissAudioError,
   onSelectWaypoint,
 }: PhaseOneHudProps) {
   const mode = useGameStore((s) => s.mode);
@@ -131,12 +144,38 @@ export function PhaseOneHud({
     <>
       <SubtitleBubble subtitle={subtitle} />
 
+      {audioError && !showAudioSettings && (
+        <div
+          key={audioError.id}
+          role="alert"
+          className="fixed left-1/2 top-4 z-50 flex w-[min(92vw,440px)] -translate-x-1/2 items-start justify-between gap-2 rounded-2xl border-[3px] border-[#16213e] bg-[#e53935] px-4 py-2 text-xs font-bold text-white arcade-shadow"
+        >
+          <div className="min-w-0">
+            <div className="font-black uppercase tracking-wide text-[#ffd166]">
+              Audio Error: {audioError.filename}
+            </div>
+            <div className="break-words text-[11px] text-white/95">{audioError.message}</div>
+          </div>
+          <button
+            type="button"
+            onClick={onDismissAudioError}
+            className="shrink-0 rounded-lg bg-white/20 px-2 py-0.5 text-[10px] font-black uppercase hover:bg-white/30"
+          >
+            OK
+          </button>
+        </div>
+      )}
+
       <AudioSettingsPanel
         open={showAudioSettings}
         status={audioStatus}
+        audioError={audioError}
         onClose={() => setShowAudioSettings(false)}
         onTestEvent={onTestEvent}
         onTestVoice={onTestVoice}
+        onPreviewRecording={onPreviewRecording}
+        onStopVoice={onStopVoice}
+        onDismissAudioError={onDismissAudioError}
       />
 
       <GarageModal

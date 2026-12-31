@@ -61,7 +61,7 @@ const ANIM_BUTTONS: Array<{ id: AnimationPreviewState; label: string }> = [
 interface GarageModalProps {
   open: boolean;
   onClose: () => void;
-  onTestVoice: (packId: VoicePackId) => void;
+  onTestVoice: (packId: VoicePackId, characterId?: string) => void;
 }
 
 function SwatchRow({
@@ -278,7 +278,7 @@ export function GarageModal({ open, onClose, onTestVoice }: GarageModalProps) {
                   type="button"
                   onClick={() => {
                     if (unlockCharacter(spec.id)) {
-                      onTestVoice(spec.voicePackId);
+                      onTestVoice(spec.voicePackId, spec.id);
                     }
                   }}
                   disabled={coins < spec.unlockCost}
@@ -295,7 +295,7 @@ export function GarageModal({ open, onClose, onTestVoice }: GarageModalProps) {
 
               <button
                 type="button"
-                onClick={() => onTestVoice(spec.voicePackId)}
+                onClick={() => onTestVoice(spec.voicePackId, spec.id)}
                 title="Preview character voice"
                 className="arcade-btn flex h-11 items-center gap-1 rounded-2xl border-[3px] border-[#16213e] bg-white px-3 text-xs font-black uppercase"
               >
@@ -668,7 +668,7 @@ export function GarageModal({ open, onClose, onTestVoice }: GarageModalProps) {
                   {/* Voice Pack Picker */}
                   <div className="rounded-2xl border-2 border-[#16213e]/20 bg-white/85 p-3 space-y-2">
                     <h4 className="font-display text-xs font-black uppercase">
-                      Select Voice Pack (Original Fictional Voices)
+                      Select Voice Pack (Uploaded Hindi Memes & Regional)
                     </h4>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                       {VOICE_PACK_LIST.map((vp) => (

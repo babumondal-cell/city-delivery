@@ -6,6 +6,7 @@ import { VoicePackId } from "@/data/audio/voicePacks";
 import { CityLandmark } from "@/data/cities/types";
 import { KOLKATA_SPEC } from "@/data/cities/kolkata";
 import {
+  AudioErrorToast,
   AudioSystemStatus,
   CityDeliveryEngine,
   DiscoveryToast,
@@ -68,6 +69,8 @@ const INITIAL_AUDIO_STATUS: AudioSystemStatus = {
   voiceSource: "",
   speechVoiceName: null,
   hasIndianSpeechVoice: false,
+  activeRecordingId: null,
+  lastError: null,
 };
 
 export function GameViewport() {
@@ -78,6 +81,7 @@ export function GameViewport() {
   const [subtitle, setSubtitle] = useState<SubtitlePayload | null>(null);
   const [discovery, setDiscovery] = useState<DiscoveryToast | null>(null);
   const [audioStatus, setAudioStatus] = useState<AudioSystemStatus>(INITIAL_AUDIO_STATUS);
+  const [audioError, setAudioError] = useState<AudioErrorToast | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -112,7 +116,8 @@ export function GameViewport() {
         (sub) => setSubtitle(sub),
         (status) => setAudioStatus(status),
         (toast) => setDiscovery(toast),
-        minimapRef
+        minimapRef,
+        (aErr) => setAudioError(aErr)
       );
       engineRef.current = engine;
     } catch (err) {
@@ -142,8 +147,16 @@ export function GameViewport() {
     engineRef.current?.triggerDialogueEvent(eventId, { force: true });
   }, []);
 
-  const handleTestVoice = useCallback((packId: VoicePackId) => {
-    engineRef.current?.triggerDialogueEvent("race_start", { force: true, packId });
+  const handleTestVoice = useCallback((packId: VoicePackId, characterId?: string) => {
+    engineRef.current?.previewVoicePack(packId, characterId);
+  }, []);
+
+  const handlePreviewRecording = useCallback((recordingId: string) => {
+    engineRef.current?.previewMemeRecording(recordingId);
+  }, []);
+
+  const handleStopVoice = useCallback(() => {
+    engineRef.current?.stopVoice();
   }, []);
 
   const handleSelectWaypoint = useCallback((lm: CityLandmark | null) => {
@@ -173,12 +186,16 @@ export function GameViewport() {
           subtitle={subtitle}
           discovery={discovery}
           audioStatus={audioStatus}
+          audioError={audioError}
           minimapRef={minimapRef}
           onStart={handleStart}
           onReset={handleReset}
           onTouchControl={handleTouchControl}
           onTestEvent={handleTestEvent}
           onTestVoice={handleTestVoice}
+          onPreviewRecording={handlePreviewRecording}
+          onStopVoice={handleStopVoice}
+          onDismissAudioError={() => setAudioError(null)}
           onSelectWaypoint={handleSelectWaypoint}
         />
       )}

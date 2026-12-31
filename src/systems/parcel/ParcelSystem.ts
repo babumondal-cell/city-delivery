@@ -8,6 +8,7 @@ export interface ParcelEvents {
   stolenBy: "player" | string | null;
   deliveredBy: "player" | string | null;
   cupWon: boolean;
+  cupLost: boolean;
 }
 
 export interface ParcelSnapshot {
@@ -34,6 +35,7 @@ export class ParcelSystem {
   private dropIdx = 1;
   private holder: "none" | "player" | string = "none";
   private playerDeliveries = 0;
+  private aiDeliveries = 0;
   private targetDeliveries = 3;
   private stealCooldown = 0;
 
@@ -171,6 +173,7 @@ export class ParcelSystem {
       stolenBy: null,
       deliveredBy: null,
       cupWon: false,
+      cupLost: false,
     };
 
     const pickupLm = this.landmarks[this.pickupIdx];
@@ -237,6 +240,10 @@ export class ParcelSystem {
             this.holder = "player";
           } else if (Math.hypot(ai.x - dropLm.dropX, ai.z - dropLm.dropZ) < 6.2) {
             events.deliveredBy = ai.id;
+            this.aiDeliveries++;
+            if (this.aiDeliveries % this.targetDeliveries === 0) {
+              events.cupLost = true;
+            }
             this.parcelMesh.scale.setScalar(1);
             this.rollNextPair();
           }

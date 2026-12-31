@@ -37,6 +37,7 @@ export interface AIRider {
 export interface RacerAIEvents {
   overtook: boolean;
   bumpedRiderId: string | null;
+  rivalOvertookId: string | null;
 }
 
 const AI_ROSTER: Array<{ id: string; charId: CharacterId; color: string; maxSpeed: number; aggro: number }> = [
@@ -119,7 +120,7 @@ export class RacerAISystem {
     player: ScooterState,
     parcelTarget: { x: number; z: number }
   ): RacerAIEvents {
-    const events: RacerAIEvents = { overtook: false, bumpedRiderId: null };
+    const events: RacerAIEvents = { overtook: false, bumpedRiderId: null, rivalOvertookId: null };
 
     for (let i = 0; i < this.riders.length; i++) {
       const r = this.riders[i];
@@ -196,12 +197,16 @@ export class RacerAISystem {
         });
       }
 
-      // Player overtaking detection ("Side de bhai!" / "Swag hai humara!")
+      // Player & rival overtaking detection
       if (distToPlayer < 16) {
         const relX = player.x - r.x;
         const relZ = player.z - r.z;
         const along = relX * fx + relZ * fz; // + when player is ahead of AI rider
         if (along < -2.2) {
+          if (!r.playerWasBehind && r.speed > player.speed + 2 && r.overtakeCooldown <= 0) {
+            r.overtakeCooldown = 9.0;
+            events.rivalOvertookId = r.id;
+          }
           r.playerWasBehind = true;
         } else if (along > 3.2 && r.playerWasBehind && player.speed > r.speed + 2 && r.overtakeCooldown <= 0) {
           r.playerWasBehind = false;

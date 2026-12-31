@@ -3,6 +3,11 @@ import { DialogueEventId } from "./dialogueDefinitions";
 export type VoiceLanguage = "hi" | "bn" | "en";
 
 export type VoicePackId =
+  | "meme_ajay"
+  | "meme_salman"
+  | "meme_raju"
+  | "meme_reaction"
+  | "meme_aggressive"
   | "raju_hero"
   | "bunty_nervous"
   | "didi_toofan"
@@ -62,6 +67,91 @@ const L = (
  * Zero celebrity, actor, or politician impersonations.
  */
 export const VOICE_PACKS: Record<VoicePackId, VoicePack> = {
+  meme_ajay: {
+    id: "meme_ajay",
+    name: "Ajay-Style Dramatic (Uploaded MP3)",
+    language: "hi",
+    tagline: "Dramatic & Iconic Entry",
+    gender: "male",
+    badgeColor: "#8b5a2b",
+    personality: "Solemn action-star energy using your uploaded Bolo Zubaan Kesari MP3 clip.",
+    ttsPitch: 1,
+    ttsRate: 1,
+    lines: {
+      race_start: [], parcel_pickup: [], parcel_stolen: [], overtaking: [], collision: [],
+      delivery_success: [], winning: [], losing: [], punch_hit: [], got_punched: [],
+      fall_scooter: [], near_miss: [], bonus_reward: [], acceleration_boost: [],
+      drift_release: [], air_time: [], horn_action: [],
+    },
+  },
+  meme_salman: {
+    id: "meme_salman",
+    name: "Salman-Style Swag (Uploaded MP3)",
+    language: "hi",
+    tagline: "Confident Attitude & Wins",
+    gender: "male",
+    badgeColor: "#2b3a55",
+    personality: "Blockbuster confidence using your uploaded Jalwa Hai Hamara MP3 clip.",
+    ttsPitch: 1,
+    ttsRate: 1,
+    lines: {
+      race_start: [], parcel_pickup: [], parcel_stolen: [], overtaking: [], collision: [],
+      delivery_success: [], winning: [], losing: [], punch_hit: [], got_punched: [],
+      fall_scooter: [], near_miss: [], bonus_reward: [], acceleration_boost: [],
+      drift_release: [], air_time: [], horn_action: [],
+    },
+  },
+  meme_raju: {
+    id: "meme_raju",
+    name: "Raju Desi Comedy (Uploaded MP3)",
+    language: "hi",
+    tagline: "Traffic Jokes & Reactions",
+    gender: "male",
+    badgeColor: "#ff9f1c",
+    personality: "Classic bewildered comedy using Kaun Hain Ye Log, Lavanena Bhojyam & Tejaswi Log MP3s.",
+    ttsPitch: 1,
+    ttsRate: 1,
+    lines: {
+      race_start: [], parcel_pickup: [], parcel_stolen: [], overtaking: [], collision: [],
+      delivery_success: [], winning: [], losing: [], punch_hit: [], got_punched: [],
+      fall_scooter: [], near_miss: [], bonus_reward: [], acceleration_boost: [],
+      drift_release: [], air_time: [], horn_action: [],
+    },
+  },
+  meme_reaction: {
+    id: "meme_reaction",
+    name: "Meme Reaction King (Uploaded MP3)",
+    language: "hi",
+    tagline: "Exaggerated Crash Comedy",
+    gender: "male",
+    badgeColor: "#3a86ff",
+    personality: "Peak viral reactions using Wah Kya Scene Hai, Hey Bhagwan & Gajab Beizzati MP3s.",
+    ttsPitch: 1,
+    ttsRate: 1,
+    lines: {
+      race_start: [], parcel_pickup: [], parcel_stolen: [], overtaking: [], collision: [],
+      delivery_success: [], winning: [], losing: [], punch_hit: [], got_punched: [],
+      fall_scooter: [], near_miss: [], bonus_reward: [], acceleration_boost: [],
+      drift_release: [], air_time: [], horn_action: [],
+    },
+  },
+  meme_aggressive: {
+    id: "meme_aggressive",
+    name: "Aggressive Competitor (Uploaded MP3)",
+    language: "hi",
+    tagline: "Trash-Talk & Rival Drama",
+    gender: "male",
+    badgeColor: "#e53935",
+    personality: "Fierce rivalry lines using Ye PUBG Wala Hai Kya, Cheating Karta Hai Tu & Ye Hamara Area Hai (optional).",
+    ttsPitch: 1,
+    ttsRate: 1,
+    lines: {
+      race_start: [], parcel_pickup: [], parcel_stolen: [], overtaking: [], collision: [],
+      delivery_success: [], winning: [], losing: [], punch_hit: [], got_punched: [],
+      fall_scooter: [], near_miss: [], bonus_reward: [], acceleration_boost: [],
+      drift_release: [], air_time: [], horn_action: [],
+    },
+  },
   raju_hero: {
     id: "raju_hero",
     name: 'Raju "Hero"',
@@ -711,7 +801,7 @@ export const VOICE_PACKS: Record<VoicePackId, VoicePack> = {
 
 export const VOICE_PACK_LIST: VoicePack[] = Object.values(VOICE_PACKS);
 
-export const DEFAULT_VOICE_PACK_ID: VoicePackId = "raju_hero";
+export const DEFAULT_VOICE_PACK_ID: VoicePackId = "meme_raju";
 
 /** Total count of expected voice clip slots across all 5 characters */
 export function getTotalVoiceClipCount(): number {

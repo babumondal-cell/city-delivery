@@ -12,21 +12,47 @@ export interface VoicePlayRequest {
   onEnd?: () => void;
 }
 
+export interface DirectClipRequest {
+  recordingId: string;
+  audioPath: string;
+  filename: string;
+  priority: number;
+  allowUnlisted?: boolean;
+  onStart?: (durationMs: number) => void;
+  onEnd?: () => void;
+  onError?: (filename: string, message: string) => void;
+}
+
 /**
- * Character-specific dialogue player.
+ * Character-specific dialogue & uploaded MP3 meme player.
  * - Priority preemption: higher-priority gameplay events interrupt lower ones cleanly.
- * - Zero overlapping voices: stops current buffer / TTS before starting a new line.
+ * - Zero overlapping voices: stops current buffer before starting a new clip.
  * - Automatically ducks music/engine buses while dialogue is active.
- * - Uses genuine recorded audio buffers when present in `/audio/manifest.json`.
- * - Falls back to clearly-tagged browser SpeechSynthesis (preferring hi-IN / en-IN) ONLY when enabled.
+ * - Uses ONLY actual MP3 audio buffers for uploaded meme recordings (zero TTS substitution).
  */
 export class VoiceManager {
   private audio: AudioManager;
   private activeSource: AudioBufferSourceNode | null = null;
   private activePriority = -1;
   private activeUntilMs = 0;
+  private activeRecordingId: string | null = null;
+  private playbackSeq = 0;
   private fallbackTimer: number | null = null;
   private cachedSpeechVoices: SpeechSynthesisVoice[] = [];
+  private activeListeners = new Set<(recordingId: string | null) => void>();
+
+  onActiveRecordingChange(cb: (recordingId: string | null) => void): () => void {
+    this.activeListeners.add(cb);
+    return () => this.activeListeners.delete(cb);
+  }
+
+  private emitActive(): void {
+    this.activeListeners.forEach((cb) => cb(this.activeRecordingId));
+  }
+
+  get currentRecordingId(): string | null {
+    return this.isSpeaking ? this.activeRecordingId : null;
+  }
 
   constructor(audio: AudioManager) {
     this.audio = audio;
@@ -119,7 +145,84 @@ export class VoiceManager {
     }
     this.activePriority = -1;
     this.activeUntilMs = 0;
+    const hadId = this.activeRecordingId !== null;
+    this.activeRecordingId = null;
+    this.playbackSeq++;
     this.audio.setDucked(false);
+    if (hadId) this.emitActive();
+  }
+
+  /**
+   * Plays an actual uploaded MP3 file through Web Audio dialogueBus.
+   * NEVER falls back to SpeechSynthesis or substitutes another clip.
+   * Reports the exact filename & error via `onError` if loading/decoding fails.
+   */
+  playDirectClip(req: DirectClipRequest): boolean {
+    const settings = this.audio.getSettings();
+    if (!settings.audioEnabled || !settings.voiceEnabled || settings.muted) {
+      return false;
+    }
+
+    if (this.isSpeaking && req.priority <= this.activePriority) {
+      return false;
+    }
+
+    this.stop();
+    const mySeq = ++this.playbackSeq;
+    this.activePriority = req.priority;
+    this.activeUntilMs = performance.now() + 4500;
+    this.activeRecordingId = req.recordingId;
+    this.audio.setDucked(true);
+    this.emitActive();
+
+    const finish = () => {
+      if (this.playbackSeq !== mySeq) return;
+      this.activePriority = -1;
+      this.activeUntilMs = 0;
+      this.activeRecordingId = null;
+      this.audio.setDucked(false);
+      this.emitActive();
+      req.onEnd?.();
+    };
+
+    void (async () => {
+      const running = await this.audio.ensureRunning();
+      if (this.playbackSeq !== mySeq) return;
+      if (!running || !this.audio.context || !this.audio.dialogueBus) {
+        finish();
+        req.onError?.(req.filename, "Browser blocked audio autoplay — click or press a key first.");
+        return;
+      }
+
+      const loaded = await this.audio.getOrLoadBufferDetailed(req.audioPath, Boolean(req.allowUnlisted));
+      if (this.playbackSeq !== mySeq) return;
+
+      if (!loaded.buffer || !this.audio.context || !this.audio.dialogueBus) {
+        const msg = loaded.error?.message ?? "Could not decode MP3 audio.";
+        finish();
+        console.error(`[MemeVoice] Failed to load "${req.filename}": ${msg}`);
+        req.onError?.(req.filename, msg);
+        return;
+      }
+
+      const src = this.audio.context.createBufferSource();
+      src.buffer = loaded.buffer;
+      src.connect(this.audio.dialogueBus);
+      this.activeSource = src;
+      const durationMs = Math.max(400, Math.round(loaded.buffer.duration * 1000));
+      this.activeUntilMs = performance.now() + durationMs + 80;
+      req.onStart?.(durationMs);
+
+      src.onended = () => {
+        if (this.activeSource === src) {
+          this.activeSource = null;
+          finish();
+        }
+      };
+      src.start();
+    })();
+
+    return true;
   }
 
   /**
@@ -253,6 +356,7 @@ export class VoiceManager {
 
   dispose(): void {
     this.stop();
+    this.activeListeners.clear();
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.removeEventListener?.("voiceschanged", this.refreshSpeechVoices);
     }

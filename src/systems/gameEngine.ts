@@ -61,6 +61,12 @@ export interface DiscoveryToast {
   rewardCoins: number;
 }
 
+export interface AudioErrorToast {
+  id: number;
+  filename: string;
+  message: string;
+}
+
 export interface AudioSystemStatus {
   unlocked: boolean;
   installedFiles: number;
@@ -68,6 +74,8 @@ export interface AudioSystemStatus {
   voiceSource: string;
   speechVoiceName: string | null;
   hasIndianSpeechVoice: boolean;
+  activeRecordingId: string | null;
+  lastError: { filename: string; message: string } | null;
 }
 
 const FIXED_DT = 1 / 60;
@@ -133,9 +141,12 @@ export class CityDeliveryEngine {
   private onHudUpdate: (snapshot: HudSnapshot) => void;
   private onSubtitle?: (payload: SubtitlePayload | null) => void;
   private onAudioStatus?: (status: AudioSystemStatus) => void;
+  private onAudioError?: (err: AudioErrorToast | null) => void;
   private onDiscovery?: (toast: DiscoveryToast | null) => void;
   private onMinimapRef?: React.MutableRefObject<MinimapFrameData>;
   private discoveryTimer: number | null = null;
+  private audioErrorTimer: number | null = null;
+  private audioErrorSeq = 0;
 
   private exhaustPos = new THREE.Vector3();
   private tirePos = new THREE.Vector3();
@@ -147,6 +158,7 @@ export class CityDeliveryEngine {
   private resizeObserver: ResizeObserver;
   private unsubStore: () => void;
   private unsubAudioStatus: () => void;
+  private unsubActiveRec: () => void;
 
   constructor(
     container: HTMLElement,
@@ -154,19 +166,25 @@ export class CityDeliveryEngine {
     onSubtitle?: (payload: SubtitlePayload | null) => void,
     onAudioStatus?: (status: AudioSystemStatus) => void,
     onDiscovery?: (toast: DiscoveryToast | null) => void,
-    minimapRef?: React.MutableRefObject<MinimapFrameData>
+    minimapRef?: React.MutableRefObject<MinimapFrameData>,
+    onAudioError?: (err: AudioErrorToast | null) => void
   ) {
     this.container = container;
     this.onHudUpdate = onHudUpdate;
     this.onSubtitle = onSubtitle;
     this.onAudioStatus = onAudioStatus;
+    this.onAudioError = onAudioError;
     this.onDiscovery = onDiscovery;
     this.onMinimapRef = minimapRef;
 
     const initialCityId = useGameStore.getState().selectedCityId;
     this.activeCitySpec = CITY_MAP[initialCityId] ?? CITY_MAP.kolkata;
 
-    this.dialogue = new DialogueController(this.audioManager, this.onSubtitle);
+    this.dialogue = new DialogueController(
+      this.audioManager,
+      this.onSubtitle,
+      (filename, message) => this.emitAudioError(filename, message)
+    );
     this.scooterAudio = new ScooterAudio(this.audioManager);
 
     const s = useGameStore.getState();
@@ -181,7 +199,9 @@ export class CityDeliveryEngine {
     });
     this.dialogue.configure({
       packId: s.voicePackId,
-      useSpeechFallback: s.useSpeechFallback,
+      characterId: s.selectedCharacterId,
+      memeAssignments: s.voiceAssignments,
+      useSpeechFallback: false,
       subtitlesEnabled: s.subtitlesEnabled,
     });
     void this.audioManager.loadManifest().then(() => {
@@ -189,6 +209,7 @@ export class CityDeliveryEngine {
       this.pushAudioStatus();
     });
     this.unsubAudioStatus = this.audioManager.onStatusChange(() => this.pushAudioStatus());
+    this.unsubActiveRec = this.dialogue.voice.onActiveRecordingChange(() => this.pushAudioStatus());
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -284,12 +305,16 @@ export class CityDeliveryEngine {
 
       if (
         state.voicePackId !== prev.voicePackId ||
+        state.selectedCharacterId !== prev.selectedCharacterId ||
+        state.voiceAssignments !== prev.voiceAssignments ||
         state.useSpeechFallback !== prev.useSpeechFallback ||
         state.subtitlesEnabled !== prev.subtitlesEnabled
       ) {
         this.dialogue.configure({
           packId: state.voicePackId,
-          useSpeechFallback: state.useSpeechFallback,
+          characterId: state.selectedCharacterId,
+          memeAssignments: state.voiceAssignments,
+          useSpeechFallback: false,
           subtitlesEnabled: state.subtitlesEnabled,
         });
       }
@@ -460,7 +485,17 @@ export class CityDeliveryEngine {
     this.routeTimer = 0;
   }
 
+  private emitAudioError(filename: string, message: string): void {
+    if (this.audioErrorTimer !== null) window.clearTimeout(this.audioErrorTimer);
+    this.onAudioError?.({ id: ++this.audioErrorSeq, filename, message });
+    this.audioErrorTimer = window.setTimeout(() => {
+      this.onAudioError?.(null);
+      this.audioErrorTimer = null;
+    }, 6500);
+  }
+
   private pushAudioStatus(): void {
+    const err = this.audioManager.lastError;
     this.onAudioStatus?.({
       unlocked: this.audioManager.isUnlocked,
       installedFiles: this.audioManager.installedFileCount,
@@ -468,11 +503,19 @@ export class CityDeliveryEngine {
       voiceSource: this.audioManager.voiceSource,
       speechVoiceName: this.dialogue.voice.speechVoiceName,
       hasIndianSpeechVoice: this.dialogue.voice.hasIndianSpeechVoice,
+      activeRecordingId: this.dialogue.voice.currentRecordingId,
+      lastError: err ? { filename: err.filename, message: err.message } : null,
     });
   }
 
+  private hasPreloadedAfterUnlock = false;
+
   unlockAudio(): void {
     this.audioManager.unlock();
+    if (!this.hasPreloadedAfterUnlock && this.audioManager.context) {
+      this.hasPreloadedAfterUnlock = true;
+      this.dialogue.preloadInitial();
+    }
     this.pushAudioStatus();
   }
 
@@ -483,9 +526,27 @@ export class CityDeliveryEngine {
     this.dialogue.triggerEvent("race_start", { force: true });
   }
 
-  triggerDialogueEvent(eventId: DialogueEventId, opts?: { force?: boolean; packId?: VoicePackId }): void {
+  triggerDialogueEvent(eventId: DialogueEventId, opts?: { force?: boolean; packId?: VoicePackId; characterId?: string }): void {
     this.unlockAudio();
-    this.dialogue.triggerEvent(eventId, { force: opts?.force ?? true, packId: opts?.packId });
+    this.dialogue.triggerEvent(eventId, {
+      force: opts?.force ?? true,
+      packId: opts?.packId,
+      characterId: opts?.characterId,
+    });
+  }
+
+  previewVoicePack(packId: VoicePackId, characterId?: string): void {
+    this.unlockAudio();
+    this.dialogue.previewPackOrCharacter(packId, characterId);
+  }
+
+  previewMemeRecording(recordingId: string): void {
+    this.unlockAudio();
+    this.dialogue.previewRecording(recordingId);
+  }
+
+  stopVoice(): void {
+    this.dialogue.stopVoice();
   }
 
   previewSfx(id: SoundEffectId): void {
@@ -597,7 +658,7 @@ export class CityDeliveryEngine {
       this.parcelSys.group.visible = !isFreeRide || Boolean(this.manualWaypoint);
 
       const rEvents = isFreeRide
-        ? { overtook: false, bumpedRiderId: null }
+        ? { overtook: false, bumpedRiderId: null, rivalOvertookId: null }
         : this.aiRacers.update(FIXED_DT, this.elapsed, this.state, this.parcelSys.currentTarget);
 
       if (!isMenu && !blocked) {
@@ -631,9 +692,39 @@ export class CityDeliveryEngine {
             useGameStore.getState().addDemoCoins(150);
             if (pRes.events.cupWon) this.dialogue.triggerEvent("winning", { force: true });
             else this.dialogue.triggerEvent("delivery_success", { force: true });
+          } else if (pRes.events.cupLost) {
+            this.dialogue.triggerEvent("losing", { force: true });
+          } else if (pRes.events.pickedUpBy && pRes.events.pickedUpBy !== "player") {
+            const rival = this.aiRacers.riders.find((r) => r.id === pRes.events.pickedUpBy);
+            if (rival && Math.hypot(rival.x - this.state.x, rival.z - this.state.z) < 55) {
+              const rivalSpec = CHARACTER_MAP[rival.charId];
+              if (rivalSpec) {
+                this.dialogue.triggerEvent("parcel_pickup", {
+                  packId: rivalSpec.voicePackId,
+                  characterId: rival.charId,
+                  speakerLabel: rival.name,
+                  priorityOverride: 48,
+                });
+              }
+            }
           }
 
-          if (rEvents.overtook) this.dialogue.triggerEvent("overtaking");
+          if (rEvents.overtook) {
+            this.dialogue.triggerEvent("overtaking");
+          } else if (rEvents.rivalOvertookId) {
+            const rival = this.aiRacers.riders.find((r) => r.id === rEvents.rivalOvertookId);
+            if (rival) {
+              const rivalSpec = CHARACTER_MAP[rival.charId];
+              if (rivalSpec) {
+                this.dialogue.triggerEvent("overtaking", {
+                  packId: rivalSpec.voicePackId,
+                  characterId: rival.charId,
+                  speakerLabel: rival.name,
+                  priorityOverride: 38,
+                });
+              }
+            }
+          }
         }
 
         if (tEvents.collisionStrength > 0) {
@@ -981,11 +1072,13 @@ export class CityDeliveryEngine {
       this.rafId = null;
     }
     if (this.discoveryTimer !== null) window.clearTimeout(this.discoveryTimer);
+    if (this.audioErrorTimer !== null) window.clearTimeout(this.audioErrorTimer);
     setActiveGroundSampler(null);
     this.input.detach();
     this.resizeObserver.disconnect();
     this.unsubStore();
     this.unsubAudioStatus();
+    this.unsubActiveRec();
     this.scooterAudio.dispose();
     this.dialogue.dispose();
     this.audioManager.dispose();

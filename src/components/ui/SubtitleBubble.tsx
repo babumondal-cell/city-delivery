@@ -26,7 +26,7 @@ export function SubtitleBubble({ subtitle }: SubtitleBubbleProps) {
           className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/60"
           style={{ backgroundColor: subtitle.badgeColor }}
         />
-        <span className="font-display text-xs sm:text-sm font-bold leading-none whitespace-nowrap">
+        <span className="font-display text-xs sm:text-sm font-bold leading-none max-w-[78vw] truncate">
           {subtitle.text}
         </span>
       </div>
