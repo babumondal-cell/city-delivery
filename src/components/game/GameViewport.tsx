@@ -43,6 +43,8 @@ const INITIAL_HUD: HudSnapshot = {
   },
   cityId: "kolkata",
   cityName: "Kolkata",
+  crashState: "riding",
+  parcelNotice: null,
 };
 
 const INITIAL_MINIMAP: MinimapFrameData = {

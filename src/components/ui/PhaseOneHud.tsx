@@ -534,6 +534,24 @@ export function PhaseOneHud({
 
             {/* Status Pills */}
             <div className="flex flex-col items-center justify-center gap-1.5">
+              {hud.parcelNotice && (
+                <div className="rounded-full border-[3px] border-[#16213e] bg-[#ff5722] px-4 py-1 font-display text-xs sm:text-sm font-black uppercase tracking-wide text-white arcade-shadow">
+                  {hud.parcelNotice}
+                </div>
+              )}
+              {hud.crashState !== "riding" && hud.crashState !== "riding_again" && (
+                <div className="rounded-full border-[3px] border-[#16213e] bg-[#e53935] px-4 py-1 font-display text-xs sm:text-sm font-black uppercase tracking-widest text-[#ffd166] arcade-shadow">
+                  {hud.crashState === "ejected" || hud.crashState === "airborne" || hud.crashState === "falling"
+                    ? "Wipeout! Ejected!"
+                    : hud.crashState === "grounded"
+                    ? "Ouch! Recovering..."
+                    : hud.crashState === "recovering"
+                    ? "Standing Up..."
+                    : hud.crashState === "returning_to_scooter"
+                    ? "Heading Back to Scooter..."
+                    : "Hopping Back On!"}
+                </div>
+              )}
               {hud.isBoosting && (
                 <div className="rounded-full border-[3px] border-[#16213e] bg-[#00e5ff] px-4 py-1 font-display text-sm font-black uppercase tracking-widest text-[#16213e] arcade-shadow animate-pulse">
                   Turbo Boost!

@@ -4,6 +4,8 @@ import { DEFAULT_SCOOTER_PALETTE } from "@/data/scooterConfig";
 import { CitySpec } from "@/data/cities/types";
 import { sampleCityHeight } from "@/data/cities/allPlayableSpecs";
 import { CityGraph, findNearestNode, findRoute } from "@/systems/city/cityNavigation";
+import { CrashTriggerOptions, RiderCrashController } from "@/systems/crash/RiderCrashSystem";
+import { AABBCollider } from "@/utils/collision";
 import { ProceduralTexturePack } from "@/components/environment/proceduralTextures";
 import { buildScooterRig, ScooterRig } from "@/components/player/scooterModel";
 import { buildCharacterRig, RiderRig } from "@/components/player/riderModel";
@@ -32,12 +34,21 @@ export interface AIRider {
   hitCooldown: number;
   /** True if player was behind this rider recently (used for overtake detection!) */
   playerWasBehind: boolean;
+  /** Independent crash / ejection / recovery state machine for this AI rival */
+  crash: RiderCrashController;
+  crashing: boolean;
 }
 
 export interface RacerAIEvents {
   overtook: boolean;
   bumpedRiderId: string | null;
+  bumpedImpactSpeed: number;
+  bumpedNormalX: number;
+  bumpedNormalZ: number;
+  bumpedPreVX: number;
+  bumpedPreVZ: number;
   rivalOvertookId: string | null;
+  ejectedRiderIds: string[];
 }
 
 const AI_ROSTER: Array<{ id: string; charId: CharacterId; color: string; maxSpeed: number; aggro: number }> = [
@@ -110,7 +121,53 @@ export class RacerAISystem {
         overtakeCooldown: 0,
         hitCooldown: 0,
         playerWasBehind: false,
+        crash: new RiderCrashController(),
+        crashing: false,
       });
+    });
+  }
+
+  /** Ejects a specific AI competitor off their scooter into ragdoll recovery! */
+  ejectRider(
+    riderId: string,
+    kind: CrashTriggerOptions["kind"],
+    impactSpeed: number,
+    normalX: number,
+    normalZ: number
+  ): boolean {
+    const r = this.riders.find((x) => x.id === riderId);
+    if (!r || !r.crash.canEject) return false;
+    const vx = Math.sin(r.yaw) * r.speed;
+    const vz = Math.cos(r.yaw) * r.speed;
+    const ok = r.crash.triggerEjection(
+      {
+        scooterX: r.x,
+        scooterY: r.y,
+        scooterZ: r.z,
+        scooterYaw: r.yaw,
+        velX: vx,
+        velZ: vz,
+        impactNormalX: normalX,
+        impactNormalZ: normalZ,
+        impactSpeed,
+        kind,
+      },
+      this.group,
+      r.scooter,
+      r.rider.root,
+      r.rider
+    );
+    if (ok) {
+      r.crashing = true;
+      r.speed = 0;
+    }
+    return ok;
+  }
+
+  forceRecoverAll(): void {
+    this.riders.forEach((r) => {
+      r.crash.forceRemount();
+      r.crashing = false;
     });
   }
 
@@ -118,15 +175,49 @@ export class RacerAISystem {
     dt: number,
     elapsed: number,
     player: ScooterState,
-    parcelTarget: { x: number; z: number }
+    parcelTarget: { x: number; z: number },
+    colliders: AABBCollider[] = [],
+    playerCrashing = false
   ): RacerAIEvents {
-    const events: RacerAIEvents = { overtook: false, bumpedRiderId: null, rivalOvertookId: null };
+    const events: RacerAIEvents = {
+      overtook: false,
+      bumpedRiderId: null,
+      bumpedImpactSpeed: 0,
+      bumpedNormalX: 0,
+      bumpedNormalZ: 0,
+      bumpedPreVX: 0,
+      bumpedPreVZ: 0,
+      rivalOvertookId: null,
+      ejectedRiderIds: [],
+    };
 
     for (let i = 0; i < this.riders.length; i++) {
       const r = this.riders[i];
       r.routeRefreshTimer -= dt;
       r.overtakeCooldown = Math.max(0, r.overtakeCooldown - dt);
       r.hitCooldown = Math.max(0, r.hitCooldown - dt);
+
+      // Update active AI ejection / ragdoll / walk-back / remount recovery!
+      if (r.crash.isActive) {
+        const res = r.crash.update(dt, elapsed + i, colliders, (x, z) =>
+          sampleCityHeight(this.spec.id, x, z)
+        );
+        r.x = res.scooterX;
+        r.y = res.scooterY;
+        r.z = res.scooterZ;
+        r.yaw = res.scooterYaw;
+        r.crashing = res.controlsLocked;
+        if (res.justFinished) {
+          r.speed = 6;
+          r.routeRefreshTimer = 0;
+        }
+        continue;
+      }
+      // Keep ticking immunity timer while riding so rivals can crash again later!
+      r.crash.update(dt, elapsed + i, colliders, (x, z) =>
+        sampleCityHeight(this.spec.id, x, z)
+      );
+      r.crashing = false;
 
       // Recompute shortest road route toward the active parcel/destination periodically
       if (r.routeRefreshTimer <= 0 || r.route.length === 0) {
@@ -217,11 +308,14 @@ export class RacerAISystem {
         r.playerWasBehind = false;
       }
 
-      // Solid bump / parcel-steal collision between player & AI rider!
-      if (distToPlayer < 1.55 && distToPlayer > 0.001) {
+      // Solid bump / parcel-steal / high-speed rider ejection collision!
+      if (!playerCrashing && distToPlayer < 1.55 && distToPlayer > 0.001) {
         const nx = (player.x - r.x) / distToPlayer;
         const nz = (player.z - r.z) / distToPlayer;
         const overlap = 1.55 - distToPlayer;
+        const preVX = player.vx;
+        const preVZ = player.vz;
+        const relImpact = Math.hypot(preVX - fx * r.speed, preVZ - fz * r.speed);
         player.x += nx * overlap * 0.55;
         player.z += nz * overlap * 0.55;
         r.x -= nx * overlap * 0.45;
@@ -229,6 +323,19 @@ export class RacerAISystem {
         if (r.hitCooldown <= 0) {
           r.hitCooldown = 0.9;
           events.bumpedRiderId = r.id;
+          if (relImpact > events.bumpedImpactSpeed) {
+            events.bumpedImpactSpeed = relImpact;
+            events.bumpedNormalX = nx;
+            events.bumpedNormalZ = nz;
+            events.bumpedPreVX = preVX;
+            events.bumpedPreVZ = preVZ;
+          }
+          // High-speed scooter-to-scooter collision ejects the AI rival too!
+          if (relImpact >= 11.5) {
+            if (this.ejectRider(r.id, "rider", relImpact, -nx, -nz)) {
+              events.ejectedRiderIds.push(r.id);
+            }
+          }
         }
       }
     }

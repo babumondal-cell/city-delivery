@@ -15,6 +15,11 @@ export interface VehicleInput {
 
 export interface PhysicsEvents {
   bumpStrength: number;
+  bumpSpeed: number;
+  bumpNormalX: number;
+  bumpNormalZ: number;
+  preBumpVX: number;
+  preBumpVZ: number;
   coneBonked: boolean;
   boostTriggered: boolean;
   landedStrength: number;
@@ -125,6 +130,11 @@ export function stepScooterPhysics(
   const cfg = SCOOTER_PHYSICS;
   const events: PhysicsEvents = {
     bumpStrength: 0,
+    bumpSpeed: 0,
+    bumpNormalX: 0,
+    bumpNormalZ: 0,
+    preBumpVX: 0,
+    preBumpVZ: 0,
     coneBonked: false,
     boostTriggered: false,
     landedStrength: 0,
@@ -281,6 +291,8 @@ export function stepScooterPhysics(
     const vn = state.vx * hit.normalX + state.vz * hit.normalZ;
     if (vn < 0) {
       const impact = -vn;
+      const preVX = state.vx;
+      const preVZ = state.vz;
       // Reflect normal component modestly, keep tangential sliding velocity smooth
       const bounce = impact > 4 ? 0.34 : 0.12;
       state.vx -= (1 + bounce) * vn * hit.normalX;
@@ -291,6 +303,13 @@ export function stepScooterPhysics(
 
       if (impact > 2.2) {
         events.bumpStrength = Math.max(events.bumpStrength, clamp(impact / 22, 0.2, 1));
+        if (impact > events.bumpSpeed) {
+          events.bumpSpeed = impact;
+          events.bumpNormalX = hit.normalX;
+          events.bumpNormalZ = hit.normalZ;
+          events.preBumpVX = preVX;
+          events.preBumpVZ = preVZ;
+        }
         state.suspensionVY -= clamp(impact * 0.12, 0.2, 1.4);
       }
     }

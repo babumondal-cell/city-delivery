@@ -7,6 +7,7 @@ export interface ParcelEvents {
   stolenFrom: "player" | string | null;
   stolenBy: "player" | string | null;
   deliveredBy: "player" | string | null;
+  droppedBy: "player" | string | null;
   cupWon: boolean;
   cupLost: boolean;
 }
@@ -38,6 +39,10 @@ export class ParcelSystem {
   private aiDeliveries = 0;
   private targetDeliveries = 3;
   private stealCooldown = 0;
+  /** When dropped mid-road during a crash, overrides pickup landmark coordinates until picked up */
+  private droppedPos: { x: number; z: number } | null = null;
+  private pickupBlockTimer = 0;
+  private lastDropperId: string | null = null;
 
   private parcelMesh: THREE.Group;
   private dropBeacon: THREE.Group;
@@ -133,11 +138,28 @@ export class ParcelSystem {
 
   get currentTarget(): { x: number; z: number } {
     if (this.holder === "none") {
+      if (this.droppedPos) return this.droppedPos;
       const lm = this.landmarks[this.pickupIdx];
       return { x: lm.dropX, z: lm.dropZ };
     }
     const lm = this.landmarks[this.dropIdx];
     return { x: lm.dropX, z: lm.dropZ };
+  }
+
+  get currentHolder(): "none" | "player" | string {
+    return this.holder;
+  }
+
+  /** Drops the active parcel onto the road during a crash so anyone can collect/steal it! */
+  dropFromCrash(who: "player" | string, x: number, z: number): boolean {
+    if (this.holder !== who) return false;
+    this.holder = "none";
+    this.droppedPos = { x, z };
+    this.pickupBlockTimer = 1.6;
+    this.lastDropperId = who;
+    this.parcelMesh.scale.setScalar(1);
+    this.parcelMesh.position.set(x, 1.85, z);
+    return true;
   }
 
   get parcelPosition(): { x: number; z: number } {
@@ -157,21 +179,26 @@ export class ParcelSystem {
     this.pickupIdx = Math.floor(Math.random() * this.landmarks.length);
     this.dropIdx = (this.pickupIdx + 1 + Math.floor(Math.random() * (this.landmarks.length - 1))) % this.landmarks.length;
     this.holder = "none";
+    this.droppedPos = null;
+    this.lastDropperId = null;
   }
 
   update(
     dt: number,
     elapsed: number,
     playerPos: { x: number; y: number; z: number },
-    riders: Array<{ id: string; name: string; x: number; y: number; z: number }>,
-    bumpedRiderId: string | null
+    riders: Array<{ id: string; name: string; x: number; y: number; z: number; crashing?: boolean }>,
+    bumpedRiderId: string | null,
+    playerCrashing = false
   ): { events: ParcelEvents; snapshot: ParcelSnapshot } {
     this.stealCooldown = Math.max(0, this.stealCooldown - dt);
+    this.pickupBlockTimer = Math.max(0, this.pickupBlockTimer - dt);
     const events: ParcelEvents = {
       pickedUpBy: null,
       stolenFrom: null,
       stolenBy: null,
       deliveredBy: null,
+      droppedBy: null,
       cupWon: false,
       cupLost: false,
     };
@@ -180,18 +207,27 @@ export class ParcelSystem {
     const dropLm = this.landmarks[this.dropIdx];
 
     if (this.holder === "none") {
+      const px = this.droppedPos ? this.droppedPos.x : pickupLm.dropX;
+      const pz = this.droppedPos ? this.droppedPos.z : pickupLm.dropZ;
       this.parcelMesh.visible = true;
       this.dropBeacon.visible = false;
-      this.parcelMesh.position.set(pickupLm.dropX, 1.85 + Math.sin(elapsed * 3.4) * 0.45, pickupLm.dropZ);
+      this.parcelMesh.position.set(px, 1.85 + Math.sin(elapsed * 3.4) * 0.45, pz);
       this.parcelMesh.rotation.y = elapsed * 1.4;
 
-      if (Math.hypot(playerPos.x - pickupLm.dropX, playerPos.z - pickupLm.dropZ) < 5.2) {
+      const playerBlocked = playerCrashing || (this.pickupBlockTimer > 0 && this.lastDropperId === "player");
+      if (!playerBlocked && Math.hypot(playerPos.x - px, playerPos.z - pz) < 5.2) {
         this.holder = "player";
+        this.droppedPos = null;
+        this.lastDropperId = null;
         events.pickedUpBy = "player";
       } else {
         for (const r of riders) {
-          if (Math.hypot(r.x - pickupLm.dropX, r.z - pickupLm.dropZ) < 5.5) {
+          if (r.crashing) continue;
+          if (this.pickupBlockTimer > 0 && this.lastDropperId === r.id) continue;
+          if (Math.hypot(r.x - px, r.z - pz) < 5.5) {
             this.holder = r.id;
+            this.droppedPos = null;
+            this.lastDropperId = null;
             events.pickedUpBy = r.id;
             break;
           }

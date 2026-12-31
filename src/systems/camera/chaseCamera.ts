@@ -14,6 +14,14 @@ import { clamp, damp, dampAngle } from "@/utils/math";
  * - Mouse-drag orbit peek that re-centers when driving
  * - Live showcase orbit while on the main menu
  */
+export interface CrashCameraFocus {
+  active: boolean;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+
 export class ChaseCameraController {
   private currentYaw = 0;
   private currentDist = CAMERA_PRESETS.medium.distance;
@@ -68,7 +76,8 @@ export class ChaseCameraController {
     isMenu: boolean,
     isDragging: boolean,
     dt: number,
-    elapsed: number
+    elapsed: number,
+    crashFocus?: CrashCameraFocus
   ): void {
     const preset = CAMERA_PRESETS[presetId];
 
@@ -111,30 +120,40 @@ export class ChaseCameraController {
     }
 
     // Smooth yaw follow (slightly tighter when moving fast or drifting)
-    const speedRatio = clamp(state.speed / SCOOTER_PHYSICS.maxSpeed, 0, 1.3);
-    const yawLambda = state.isDrifting ? 4.8 : 5.6 + speedRatio * 2.2;
-    this.currentYaw = dampAngle(this.currentYaw, state.yaw + state.driftSlipVisual * 0.35, yawLambda, dt);
+    const isCrash = Boolean(crashFocus?.active);
+    const speedRatio = isCrash ? 0 : clamp(state.speed / SCOOTER_PHYSICS.maxSpeed, 0, 1.3);
+    const yawLambda = isCrash ? 2.4 : state.isDrifting ? 4.8 : 5.6 + speedRatio * 2.2;
+    this.currentYaw = dampAngle(
+      this.currentYaw,
+      isCrash ? crashFocus!.yaw : state.yaw + state.driftSlipVisual * 0.35,
+      yawLambda,
+      dt
+    );
 
     const viewYaw = this.currentYaw + this.orbitYawOffset;
     const fx = Math.sin(viewYaw);
     const fz = Math.cos(viewYaw);
 
-    // Distance smoothly follows slider/preset + gentle speed pull-back
-    const dynamicTargetDist = targetDistance + speedRatio * 0.55 + (state.boostTimer > 0 ? 0.45 : 0);
-    this.currentDist = damp(this.currentDist, dynamicTargetDist, 6.5, dt);
+    // Distance smoothly follows slider/preset + gentle speed pull-back (pulls slightly wider during crashes!)
+    const dynamicTargetDist = isCrash
+      ? Math.max(targetDistance + 2.2, 8.6)
+      : targetDistance + speedRatio * 0.55 + (state.boostTimer > 0 ? 0.45 : 0);
+    this.currentDist = damp(this.currentDist, dynamicTargetDist, isCrash ? 4.2 : 6.5, dt);
 
-    // Pivot inside scooter rider shoulders
-    const pivotX = state.x;
-    const pivotY = state.y + 1.48;
-    const pivotZ = state.z;
+    // Pivot inside rider shoulders (or flying/recovering rider during crashes!)
+    const pivotX = isCrash ? crashFocus!.x : state.x;
+    const pivotY = isCrash ? crashFocus!.y + 0.9 : state.y + 1.48;
+    const pivotZ = isCrash ? crashFocus!.z : state.z;
 
     // Height rises slightly with distance & pitch orbit
     const distScale = this.currentDist / Math.max(1, preset.distance);
-    const rawHeight = preset.height * (0.65 + distScale * 0.35) + this.orbitPitchOffset * 4.2;
+    const rawHeight = isCrash
+      ? preset.height * 1.18 + 0.9
+      : preset.height * (0.65 + distScale * 0.35) + this.orbitPitchOffset * 4.2;
 
     const idealX = pivotX - fx * this.currentDist;
     const idealZ = pivotZ - fz * this.currentDist;
-    const idealY = Math.max(sampleGround(idealX, idealZ).height + 0.85, state.y + rawHeight);
+    const idealY = Math.max(sampleGround(idealX, idealZ).height + 0.85, (isCrash ? crashFocus!.y : state.y) + rawHeight);
 
     // Ray-segment check against solid buildings/walls to avoid clipping!
     let closestT = 1.0;
@@ -165,16 +184,16 @@ export class ChaseCameraController {
     this.currentPos.y = damp(this.currentPos.y, finalY, 10, dt);
     this.currentPos.z = damp(this.currentPos.z, finalZ, 14, dt);
 
-    // Look slightly ahead along heading so roads and turns stay super readable
+    // Look slightly ahead along heading so roads and turns stay super readable (or directly at rider during crash!)
     const headFx = Math.sin(state.yaw);
     const headFz = Math.cos(state.yaw);
-    const lookX = state.x + headFx * (preset.lookAhead + speedRatio * 1.4);
-    const lookZ = state.z + headFz * (preset.lookAhead + speedRatio * 1.4);
-    const lookY = state.y + 1.25 + (state.grounded ? 0 : 0.15);
+    const lookX = isCrash ? crashFocus!.x : state.x + headFx * (preset.lookAhead + speedRatio * 1.4);
+    const lookZ = isCrash ? crashFocus!.z : state.z + headFz * (preset.lookAhead + speedRatio * 1.4);
+    const lookY = isCrash ? crashFocus!.y + 0.55 : state.y + 1.25 + (state.grounded ? 0 : 0.15);
 
-    this.currentLook.x = damp(this.currentLook.x, lookX, 12, dt);
-    this.currentLook.y = damp(this.currentLook.y, lookY, 10, dt);
-    this.currentLook.z = damp(this.currentLook.z, lookZ, 12, dt);
+    this.currentLook.x = damp(this.currentLook.x, lookX, isCrash ? 7.5 : 12, dt);
+    this.currentLook.y = damp(this.currentLook.y, lookY, isCrash ? 7.5 : 10, dt);
+    this.currentLook.z = damp(this.currentLook.z, lookZ, isCrash ? 7.5 : 12, dt);
 
     // Subtle speed road-buzz & impact shake
     this.shakeIntensity = Math.max(0, this.shakeIntensity - dt * 2.8);

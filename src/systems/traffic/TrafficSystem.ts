@@ -35,9 +35,24 @@ export interface TrafficAgent {
   nearMissCooldown: number;
 }
 
+export interface AICrashTrafficHit {
+  riderId: string;
+  kind: TrafficVehicleKind;
+  impactSpeed: number;
+  normalX: number;
+  normalZ: number;
+}
+
 export interface TrafficEvents {
   collisionStrength: number;
+  collisionSpeed: number;
+  collisionKind: TrafficVehicleKind | null;
+  collisionNormalX: number;
+  collisionNormalZ: number;
+  preImpactVX: number;
+  preImpactVZ: number;
   nearMiss: boolean;
+  aiHits: AICrashTrafficHit[];
 }
 
 const VEHICLE_COUNT = 28;
@@ -227,8 +242,24 @@ export class TrafficSystem {
     }
   }
 
-  update(dt: number, elapsed: number, player: ScooterState): TrafficEvents {
-    const events: TrafficEvents = { collisionStrength: 0, nearMiss: false };
+  update(
+    dt: number,
+    elapsed: number,
+    player: ScooterState,
+    aiRiders: Array<{ id: string; x: number; y: number; z: number; speed: number; crashing: boolean }> = [],
+    playerProtected = false
+  ): TrafficEvents {
+    const events: TrafficEvents = {
+      collisionStrength: 0,
+      collisionSpeed: 0,
+      collisionKind: null,
+      collisionNormalX: 0,
+      collisionNormalZ: 0,
+      preImpactVX: 0,
+      preImpactVZ: 0,
+      nearMiss: false,
+      aiHits: [],
+    };
 
     // Update traffic signal emissive colors once per frame
     this.signals.forEach((sig, id) => {
@@ -310,7 +341,7 @@ export class TrafficSystem {
       a.mesh.rotation.y = wrapAngle(a.yaw);
 
       // Player collision & high-speed near-miss detection!
-      if (distPlayer < a.halfLen + 5.2 && Math.abs(player.y - a.y) < 2.4) {
+      if (!playerProtected && distPlayer < a.halfLen + 5.2 && Math.abs(player.y - a.y) < 2.4) {
         // Transform player relative to vehicle heading
         const px = player.x - a.x;
         const pz = player.z - a.z;
@@ -321,6 +352,13 @@ export class TrafficSystem {
           const nx = px / dist;
           const nz = pz / dist;
           const push = hitR - dist;
+          const preVX = player.vx;
+          const preVZ = player.vz;
+          const vehVx = Math.sin(a.yaw) * a.speed;
+          const vehVz = Math.cos(a.yaw) * a.speed;
+          const relVn = (preVX - vehVx) * nx + (preVZ - vehVz) * nz;
+          const impactSpeed = Math.max(player.speed * 0.72, -relVn);
+
           player.x += nx * push;
           player.z += nz * push;
           const vn = player.vx * nx + player.vz * nz;
@@ -334,10 +372,16 @@ export class TrafficSystem {
           a.speed *= 0.3;
           if (a.hitCooldown <= 0) {
             a.hitCooldown = 0.7;
-            events.collisionStrength = Math.max(
-              events.collisionStrength,
-              clamp(player.speed / 20, 0.35, 1)
-            );
+            const strength = clamp(impactSpeed / 18, 0.35, 1);
+            events.collisionStrength = Math.max(events.collisionStrength, strength);
+            if (impactSpeed > events.collisionSpeed) {
+              events.collisionSpeed = impactSpeed;
+              events.collisionKind = a.kind;
+              events.collisionNormalX = nx;
+              events.collisionNormalZ = nz;
+              events.preImpactVX = preVX;
+              events.preImpactVZ = preVZ;
+            }
           }
         } else if (
           dist < hitR + 2.35 &&
@@ -347,6 +391,29 @@ export class TrafficSystem {
         ) {
           a.nearMissCooldown = 3.2;
           events.nearMiss = true;
+        }
+      }
+
+      // Check AI rival scooter hits against city traffic (so AI riders can crash & recover too!)
+      if (aiRiders.length > 0 && a.hitCooldown <= 0) {
+        const hitR = Math.max(a.halfWid, a.halfLen * 0.72) + 0.55;
+        for (let rIdx = 0; rIdx < aiRiders.length; rIdx++) {
+          const r = aiRiders[rIdx];
+          if (r.crashing || Math.abs(r.y - a.y) > 2.2) continue;
+          const rx = r.x - a.x;
+          const rz = r.z - a.z;
+          const d = Math.hypot(rx, rz);
+          if (d < hitR && d > 0.001 && r.speed > 10.5) {
+            a.hitCooldown = 1.4;
+            events.aiHits.push({
+              riderId: r.id,
+              kind: a.kind,
+              impactSpeed: r.speed,
+              normalX: rx / d,
+              normalZ: rz / d,
+            });
+            break;
+          }
         }
       }
     }

@@ -23,6 +23,11 @@ import { TrafficSystem } from "@/systems/traffic/TrafficSystem";
 import { RacerAISystem } from "@/systems/racing/RacerAISystem";
 import { ParcelSnapshot, ParcelSystem } from "@/systems/parcel/ParcelSystem";
 import {
+  CrashState,
+  CrashTriggerOptions,
+  RiderCrashController,
+} from "@/systems/crash/RiderCrashSystem";
+import {
   createInitialScooterState,
   resetScooterState,
   ScooterState,
@@ -51,6 +56,8 @@ export interface HudSnapshot {
   parcel: ParcelSnapshot;
   cityId: CityId;
   cityName: string;
+  crashState: CrashState;
+  parcelNotice: string | null;
 }
 
 export interface DiscoveryToast {
@@ -109,6 +116,13 @@ export class CityDeliveryEngine {
   private loadoutLoadToken = 0;
   private particles: ScooterParticleEffects;
   private cameraCtrl = new ChaseCameraController();
+  private playerCrash = new RiderCrashController();
+  private slowMoTimer = 0;
+  private parcelNotice: string | null = null;
+  private parcelNoticeTimer = 0;
+  private scrapeSparkTimer = 0;
+  private slideDustTimer = 0;
+  private lastCrashFocus = { active: false, x: 0, y: 0, z: 0, yaw: 0 };
 
   readonly audioManager = new AudioManager();
   readonly dialogue: DialogueController;
@@ -360,9 +374,13 @@ export class CityDeliveryEngine {
       const nextParcel = new ParcelSystem(spec.landmarks, nextTracker);
 
       // Swap succeeded! Now cleanly remove & dispose old city resources
+      this.playerCrash.forceRemount();
       if (this.cityWorld) this.scene.remove(this.cityWorld.group);
       if (this.traffic) this.scene.remove(this.traffic.group);
-      if (this.aiRacers) this.scene.remove(this.aiRacers.group);
+      if (this.aiRacers) {
+        this.aiRacers.forceRecoverAll();
+        this.scene.remove(this.aiRacers.group);
+      }
       if (this.parcelSys) this.scene.remove(this.parcelSys.group);
       this.cityTracker.dispose();
 
@@ -399,8 +417,8 @@ export class CityDeliveryEngine {
 
       this.resetVehicle();
       // Step traffic & AI once immediately so vehicles are visible on roads on frame 1!
-      this.traffic.update(0, 0, this.state);
-      this.aiRacers.update(0, 0, this.state, this.parcelSys.currentTarget);
+      this.traffic.update(0, 0, this.state, [], false);
+      this.aiRacers.update(0, 0, this.state, this.parcelSys.currentTarget, this.cityWorld.colliders, false);
       this.cityWorld.update(0, 0);
       this.syncVisuals(0);
       const store = useGameStore.getState();
@@ -412,6 +430,7 @@ export class CityDeliveryEngine {
   }
 
   private clearRiderMount(): void {
+    this.playerCrash.swapSafe();
     while (this.scooter.riderMount.children.length > 0) {
       this.scooter.riderMount.remove(this.scooter.riderMount.children[0]);
     }
@@ -555,6 +574,9 @@ export class CityDeliveryEngine {
   }
 
   resetVehicle(): void {
+    this.playerCrash.forceRemount();
+    this.slowMoTimer = 0;
+    this.lastCrashFocus.active = false;
     resetScooterState(this.state);
     this.state.x = this.activeCitySpec.spawn.x;
     this.state.y = 0;
@@ -566,6 +588,70 @@ export class CityDeliveryEngine {
     this.particles.clearSkids();
     const store = useGameStore.getState();
     this.cameraCtrl.snapBehind(this.state, store.cameraPreset, store.cameraDistance);
+  }
+
+  private setParcelNotice(text: string): void {
+    this.parcelNotice = text;
+    this.parcelNoticeTimer = 3.6;
+  }
+
+  private tryEjectPlayer(
+    kind: CrashTriggerOptions["kind"],
+    impactSpeed: number,
+    nx: number,
+    nz: number,
+    preVX: number,
+    preVZ: number
+  ): boolean {
+    if (!RiderCrashController.shouldEject(kind, impactSpeed) || !this.playerCrash.canEject) {
+      return false;
+    }
+    const riderObj = this.customModelRef ? this.customModelRef.scene : this.rider?.root;
+    if (!riderObj) return false;
+
+    const ok = this.playerCrash.triggerEjection(
+      {
+        scooterX: this.state.x,
+        scooterY: this.state.y,
+        scooterZ: this.state.z,
+        scooterYaw: this.state.yaw,
+        velX: preVX,
+        velZ: preVZ,
+        impactNormalX: nx,
+        impactNormalZ: nz,
+        impactSpeed,
+        kind,
+      },
+      this.scene,
+      this.scooter,
+      riderObj,
+      this.customModelRef ? null : this.rider
+    );
+    if (!ok) return false;
+
+    // Brief comedic slow-motion on major crashes (bus hit or very high speed)
+    if (impactSpeed >= 13.2 || kind === "bus") {
+      this.slowMoTimer = 0.42;
+    }
+    this.state.vx = 0;
+    this.state.vz = 0;
+    this.state.forwardSpeed = 0;
+    this.state.isDrifting = false;
+    this.state.boostTimer = 0;
+
+    // Drop parcel onto the road if player was carrying it!
+    if (
+      useGameStore.getState().playMode !== "free_ride" &&
+      this.parcelSys.dropFromCrash("player", this.state.x + nx * 1.4, this.state.z + nz * 1.4)
+    ) {
+      this.setParcelNotice("PARCEL DROPPED! Grab it before rivals steal it!");
+    }
+
+    this.cameraCtrl.addShake(0.85);
+    this.spawnImpactSparks(1.0);
+    this.dialogue.playSfx("unexpected_collision", 1);
+    this.dialogue.triggerEvent("fall_scooter", { force: true });
+    return true;
   }
 
   setTouchControl(key: keyof TouchInputState, pressed: boolean): void {
@@ -630,7 +716,18 @@ export class CityDeliveryEngine {
     const rawDt = (now - this.lastTime) / 1000;
     this.lastTime = now;
     const frameDt = Math.min(rawDt, 0.05);
-    this.elapsed += frameDt;
+    // Brief Bollywood-style slow-motion effect on major crashes
+    let timeScale = 1.0;
+    if (this.slowMoTimer > 0) {
+      this.slowMoTimer = Math.max(0, this.slowMoTimer - frameDt);
+      timeScale = this.slowMoTimer > 0.16 ? 0.36 : 0.36 + (1 - this.slowMoTimer / 0.16) * 0.64;
+    }
+    const simDt = frameDt * timeScale;
+    this.elapsed += simDt;
+    if (this.parcelNoticeTimer > 0) {
+      this.parcelNoticeTimer = Math.max(0, this.parcelNoticeTimer - frameDt);
+      if (this.parcelNoticeTimer <= 0) this.parcelNotice = null;
+    }
 
     this.frameCounter++;
     this.fpsTimer += rawDt;
@@ -645,156 +742,337 @@ export class CityDeliveryEngine {
     const isFreeRide = store.playMode === "free_ride";
     const blocked = store.showGarage || store.showAudioSettings || store.showCitySelection;
 
-    this.accumulator += frameDt;
+    this.accumulator += simDt;
     let frameThrottle = false;
     while (this.accumulator >= FIXED_DT) {
       this.accumulator -= FIXED_DT;
 
       this.cityWorld.update(FIXED_DT, this.elapsed);
-      const tEvents = this.traffic.update(FIXED_DT, this.elapsed, this.state);
+      const tEvents = this.traffic.update(
+        FIXED_DT,
+        this.elapsed,
+        this.state,
+        isFreeRide
+          ? []
+          : this.aiRacers.riders.map((r) => ({
+              id: r.id,
+              x: r.x,
+              y: r.y,
+              z: r.z,
+              speed: r.speed,
+              crashing: r.crashing,
+            })),
+        this.playerCrash.isActive
+      );
 
       // Hide rival race pressure in Free Ride mode!
       this.aiRacers.group.visible = !isFreeRide;
       this.parcelSys.group.visible = !isFreeRide || Boolean(this.manualWaypoint);
 
       const rEvents = isFreeRide
-        ? { overtook: false, bumpedRiderId: null, rivalOvertookId: null }
-        : this.aiRacers.update(FIXED_DT, this.elapsed, this.state, this.parcelSys.currentTarget);
-
-      if (!isMenu && !blocked) {
-        const input = this.input.getVehicleInput();
-        frameThrottle = input.throttle;
-        const events = stepScooterPhysics(
-          this.state,
-          input,
-          this.cityWorld.colliders,
-          [],
-          FIXED_DT,
-          this.getStatModifiers()
-        );
-
-        if (!isFreeRide) {
-          const pRes = this.parcelSys.update(
+        ? {
+            overtook: false,
+            bumpedRiderId: null,
+            bumpedImpactSpeed: 0,
+            bumpedNormalX: 0,
+            bumpedNormalZ: 0,
+            bumpedPreVX: 0,
+            bumpedPreVZ: 0,
+            rivalOvertookId: null,
+            ejectedRiderIds: [] as string[],
+          }
+        : this.aiRacers.update(
             FIXED_DT,
             this.elapsed,
             this.state,
-            this.aiRacers.riders,
-            rEvents.bumpedRiderId
+            this.parcelSys.currentTarget,
+            this.cityWorld.colliders,
+            this.playerCrash.isActive
           );
-          this.lastParcelSnap = pRes.snapshot;
 
-          if (pRes.events.pickedUpBy === "player") {
-            this.dialogue.triggerEvent("parcel_pickup");
-          } else if (pRes.events.stolenFrom === "player" || pRes.events.stolenBy === "player") {
-            this.dialogue.triggerEvent("parcel_stolen", { force: true });
+      // Eject AI competitors who slammed into city traffic!
+      if (!isFreeRide && tEvents.aiHits.length > 0) {
+        for (const ah of tEvents.aiHits) {
+          const kind: CrashTriggerOptions["kind"] =
+            ah.kind === "bus"
+              ? "bus"
+              : ah.kind === "taxi"
+              ? "taxi"
+              : ah.kind === "car"
+              ? "car"
+              : ah.kind === "auto"
+              ? "auto"
+              : "bike";
+          if (this.aiRacers.ejectRider(ah.riderId, kind, ah.impactSpeed, ah.normalX, ah.normalZ)) {
+            rEvents.ejectedRiderIds.push(ah.riderId);
+          }
+        }
+      }
+
+      // Drop parcel onto the road whenever an AI rider crashes while holding it!
+      if (!isFreeRide && rEvents.ejectedRiderIds.length > 0) {
+        for (const eid of rEvents.ejectedRiderIds) {
+          const crashedAi = this.aiRacers.riders.find((r) => r.id === eid);
+          if (crashedAi && this.parcelSys.dropFromCrash(eid, crashedAi.x, crashedAi.z)) {
+            this.setParcelNotice(`${crashedAi.name} CRASHED! Grab the dropped parcel!`);
+          }
+        }
+      }
+
+      if (!isMenu && !blocked) {
+        if (this.playerCrash.isActive) {
+          // Rider is physically detached: run ragdoll tumble, scooter slide, recovery, walk-back & remount!
+          const cRes = this.playerCrash.update(FIXED_DT, this.elapsed, this.cityWorld.colliders, (x, z) =>
+            sampleCityHeight(this.activeCitySpec.id, x, z)
+          );
+          this.state.x = cRes.scooterX;
+          this.state.y = cRes.scooterY;
+          this.state.z = cRes.scooterZ;
+          this.state.yaw = cRes.scooterYaw;
+          this.state.forwardSpeed = cRes.scooterSlideSpeed;
+          this.state.speed = cRes.scooterSlideSpeed;
+          this.lastCrashFocus.active = cRes.focusActive;
+          this.lastCrashFocus.x = cRes.focusX;
+          this.lastCrashFocus.y = cRes.focusY;
+          this.lastCrashFocus.z = cRes.focusZ;
+          this.lastCrashFocus.yaw = cRes.focusYaw;
+
+          if (cRes.justLanded) {
             this.cameraCtrl.addShake(0.45);
-          } else if (pRes.events.deliveredBy === "player") {
-            useGameStore.getState().addDemoCoins(150);
-            if (pRes.events.cupWon) this.dialogue.triggerEvent("winning", { force: true });
-            else this.dialogue.triggerEvent("delivery_success", { force: true });
-          } else if (pRes.events.cupLost) {
-            this.dialogue.triggerEvent("losing", { force: true });
-          } else if (pRes.events.pickedUpBy && pRes.events.pickedUpBy !== "player") {
-            const rival = this.aiRacers.riders.find((r) => r.id === pRes.events.pickedUpBy);
-            if (rival && Math.hypot(rival.x - this.state.x, rival.z - this.state.z) < 55) {
-              const rivalSpec = CHARACTER_MAP[rival.charId];
-              if (rivalSpec) {
-                this.dialogue.triggerEvent("parcel_pickup", {
-                  packId: rivalSpec.voicePackId,
-                  characterId: rival.charId,
-                  speakerLabel: rival.name,
-                  priorityOverride: 48,
-                });
-              }
+            this.spawnCrashDust(cRes.riderX, cRes.riderY, cRes.riderZ, 10);
+          }
+          if (cRes.riderSliding) {
+            this.slideDustTimer -= FIXED_DT;
+            if (this.slideDustTimer <= 0) {
+              this.slideDustTimer = 0.05;
+              this.spawnCrashDust(cRes.riderX, cRes.riderY, cRes.riderZ, 2);
             }
           }
-
-          if (rEvents.overtook) {
-            this.dialogue.triggerEvent("overtaking");
-          } else if (rEvents.rivalOvertookId) {
-            const rival = this.aiRacers.riders.find((r) => r.id === rEvents.rivalOvertookId);
-            if (rival) {
-              const rivalSpec = CHARACTER_MAP[rival.charId];
-              if (rivalSpec) {
-                this.dialogue.triggerEvent("overtaking", {
-                  packId: rivalSpec.voicePackId,
-                  characterId: rival.charId,
-                  speakerLabel: rival.name,
-                  priorityOverride: 38,
-                });
-              }
-            }
-          }
-        }
-
-        if (tEvents.collisionStrength > 0) {
-          this.dialogue.triggerEvent("collision", { intensity: tEvents.collisionStrength });
-          this.cameraCtrl.addShake(tEvents.collisionStrength * 0.55);
-          this.spawnImpactSparks(tEvents.collisionStrength);
-        } else if (tEvents.nearMiss) {
-          this.dialogue.triggerEvent("near_miss");
-        }
-
-        if (this.state.isDrifting) {
-          this.driftPeakTier = Math.max(this.driftPeakTier, this.state.driftTier) as 0 | 1 | 2;
-        }
-        if (events.actionTriggered) this.dialogue.triggerEvent("horn_action");
-        if (events.boostTriggered) {
-          this.dialogue.triggerEvent("acceleration_boost");
-          this.cameraCtrl.addShake(0.32);
-          this.spawnBoostBurst();
-        } else if (this.wasDrifting && !this.state.isDrifting && this.driftPeakTier >= 1) {
-          this.dialogue.triggerEvent("drift_release");
-        }
-        if (this.wasDrifting && !this.state.isDrifting) this.driftPeakTier = 0;
-
-        if (this.wasGrounded && !this.state.grounded && this.state.vy > 3.0) {
-          this.dialogue.triggerEvent("air_time");
-        }
-        if (events.bumpStrength > 0) {
-          this.dialogue.triggerEvent("collision", {
-            intensity: events.bumpStrength,
-            sfxOnly: events.bumpStrength < 0.28,
-          });
-          this.cameraCtrl.addShake(events.bumpStrength * 0.55);
-          this.spawnImpactSparks(events.bumpStrength);
-        }
-        if (events.landedStrength > 0.25) {
-          this.cameraCtrl.addShake(events.landedStrength * 0.28);
-          this.spawnLandingDust();
-        }
-
-        // City-specific ambience: Kolkata Tram bell & Mumbai/Chennai coastal surf!
-        this.tramBellCooldown = Math.max(0, this.tramBellCooldown - FIXED_DT);
-        const tp = this.cityWorld.getTramPosition();
-        if (tp && this.tramBellCooldown <= 0 && Math.hypot(this.state.x - tp.x, this.state.z - tp.z) < 28) {
-          this.tramBellCooldown = 6.5;
-          this.ringTramBell();
-        }
-        this.ambientWaveCooldown = Math.max(0, this.ambientWaveCooldown - FIXED_DT);
-        if (this.activeCitySpec.ambienceKind === "coastal" && this.ambientWaveCooldown <= 0) {
-          this.ambientWaveCooldown = 5.5;
-          this.playCoastalWaveSwell();
-        }
-
-        // Landmark Discovery checks
-        for (const lm of this.activeCitySpec.landmarks) {
-          if (Math.hypot(this.state.x - lm.x, this.state.z - lm.z) <= lm.discoverRadius) {
-            if (useGameStore.getState().markLandmarkDiscovered(lm.id, lm.rewardCoins)) {
-              this.dialogue.playSfx("bonus_bling", 1);
-              this.emitDiscovery({
-                id: ++this.discoverySeq,
-                name: lm.name,
-                localName: lm.localName,
-                description: lm.description,
-                rewardCoins: lm.rewardCoins,
+          if (cRes.scooterScraping) {
+            this.scrapeSparkTimer -= FIXED_DT;
+            if (this.scrapeSparkTimer <= 0) {
+              this.scrapeSparkTimer = 0.04;
+              this.particles.emit({
+                x: cRes.scooterX,
+                y: cRes.scooterY + 0.25,
+                z: cRes.scooterZ,
+                vx: (Math.random() - 0.5) * 4.5,
+                vy: 1.0 + Math.random() * 2.2,
+                vz: (Math.random() - 0.5) * 4.5,
+                color: "#ffd166",
+                life: 0.22,
+                startScale: 0.22,
+                endScale: 0.05,
+                opacity: 0.95,
               });
             }
           }
-        }
+          if (cRes.justFinished) {
+            this.lastCrashFocus.active = false;
+            this.state.vx = 0;
+            this.state.vz = 0;
+            this.state.forwardSpeed = 0;
+            this.state.speed = 0;
+          }
 
-        this.wasGrounded = this.state.grounded;
-        this.wasDrifting = this.state.isDrifting;
+          if (!isFreeRide) {
+            const pRes = this.parcelSys.update(
+              FIXED_DT,
+              this.elapsed,
+              this.state,
+              this.aiRacers.riders,
+              null,
+              true
+            );
+            this.lastParcelSnap = pRes.snapshot;
+          }
+        } else {
+          this.lastCrashFocus.active = false;
+          // Tick riding immunity timer cleanly so ejection re-arms after reset/recovery!
+          this.playerCrash.update(FIXED_DT, this.elapsed, this.cityWorld.colliders, (x, z) =>
+            sampleCityHeight(this.activeCitySpec.id, x, z)
+          );
+
+          const input = this.input.getVehicleInput();
+          frameThrottle = input.throttle;
+          const events = stepScooterPhysics(
+            this.state,
+            input,
+            this.cityWorld.colliders,
+            [],
+            FIXED_DT,
+            this.getStatModifiers()
+          );
+
+          // Check player ejection triggers (building/wall, traffic car/bus/auto/bike, rival scooter!)
+          let ejectedNow = false;
+          if (tEvents.collisionStrength > 0 && tEvents.collisionKind) {
+            const tKind: CrashTriggerOptions["kind"] =
+              tEvents.collisionKind === "bus"
+                ? "bus"
+                : tEvents.collisionKind === "taxi"
+                ? "taxi"
+                : tEvents.collisionKind === "car"
+                ? "car"
+                : tEvents.collisionKind === "auto"
+                ? "auto"
+                : "bike";
+            ejectedNow = this.tryEjectPlayer(
+              tKind,
+              tEvents.collisionSpeed,
+              tEvents.collisionNormalX,
+              tEvents.collisionNormalZ,
+              tEvents.preImpactVX,
+              tEvents.preImpactVZ
+            );
+          }
+          if (!ejectedNow && events.bumpStrength > 0 && events.bumpSpeed > 0) {
+            ejectedNow = this.tryEjectPlayer(
+              "wall",
+              events.bumpSpeed,
+              events.bumpNormalX,
+              events.bumpNormalZ,
+              events.preBumpVX,
+              events.preBumpVZ
+            );
+          }
+          if (!ejectedNow && rEvents.bumpedRiderId && rEvents.bumpedImpactSpeed > 0) {
+            ejectedNow = this.tryEjectPlayer(
+              "rider",
+              rEvents.bumpedImpactSpeed,
+              rEvents.bumpedNormalX,
+              rEvents.bumpedNormalZ,
+              rEvents.bumpedPreVX,
+              rEvents.bumpedPreVZ
+            );
+          }
+
+          if (!isFreeRide) {
+            const pRes = this.parcelSys.update(
+              FIXED_DT,
+              this.elapsed,
+              this.state,
+              this.aiRacers.riders,
+              ejectedNow ? null : rEvents.bumpedRiderId,
+              ejectedNow
+            );
+            this.lastParcelSnap = pRes.snapshot;
+
+            if (pRes.events.pickedUpBy === "player") {
+              this.dialogue.triggerEvent("parcel_pickup");
+            } else if (pRes.events.stolenFrom === "player" || pRes.events.stolenBy === "player") {
+              this.dialogue.triggerEvent("parcel_stolen", { force: true });
+              this.cameraCtrl.addShake(0.45);
+            } else if (pRes.events.deliveredBy === "player") {
+              useGameStore.getState().addDemoCoins(150);
+              if (pRes.events.cupWon) this.dialogue.triggerEvent("winning", { force: true });
+              else this.dialogue.triggerEvent("delivery_success", { force: true });
+            } else if (pRes.events.cupLost) {
+              this.dialogue.triggerEvent("losing", { force: true });
+            } else if (pRes.events.pickedUpBy && pRes.events.pickedUpBy !== "player") {
+              const rival = this.aiRacers.riders.find((r) => r.id === pRes.events.pickedUpBy);
+              if (rival && Math.hypot(rival.x - this.state.x, rival.z - this.state.z) < 55) {
+                const rivalSpec = CHARACTER_MAP[rival.charId];
+                if (rivalSpec) {
+                  this.dialogue.triggerEvent("parcel_pickup", {
+                    packId: rivalSpec.voicePackId,
+                    characterId: rival.charId,
+                    speakerLabel: rival.name,
+                    priorityOverride: 48,
+                  });
+                }
+              }
+            }
+
+            if (rEvents.overtook) {
+              this.dialogue.triggerEvent("overtaking");
+            } else if (rEvents.rivalOvertookId) {
+              const rival = this.aiRacers.riders.find((r) => r.id === rEvents.rivalOvertookId);
+              if (rival) {
+                const rivalSpec = CHARACTER_MAP[rival.charId];
+                if (rivalSpec) {
+                  this.dialogue.triggerEvent("overtaking", {
+                    packId: rivalSpec.voicePackId,
+                    characterId: rival.charId,
+                    speakerLabel: rival.name,
+                    priorityOverride: 38,
+                  });
+                }
+              }
+            }
+          }
+
+          if (!ejectedNow) {
+            if (tEvents.collisionStrength > 0) {
+              this.dialogue.triggerEvent("collision", { intensity: tEvents.collisionStrength });
+              this.cameraCtrl.addShake(tEvents.collisionStrength * 0.55);
+              this.spawnImpactSparks(tEvents.collisionStrength);
+            } else if (tEvents.nearMiss) {
+              this.dialogue.triggerEvent("near_miss");
+            }
+
+            if (this.state.isDrifting) {
+              this.driftPeakTier = Math.max(this.driftPeakTier, this.state.driftTier) as 0 | 1 | 2;
+            }
+            if (events.actionTriggered) this.dialogue.triggerEvent("horn_action");
+            if (events.boostTriggered) {
+              this.dialogue.triggerEvent("acceleration_boost");
+              this.cameraCtrl.addShake(0.32);
+              this.spawnBoostBurst();
+            } else if (this.wasDrifting && !this.state.isDrifting && this.driftPeakTier >= 1) {
+              this.dialogue.triggerEvent("drift_release");
+            }
+            if (this.wasDrifting && !this.state.isDrifting) this.driftPeakTier = 0;
+
+            if (this.wasGrounded && !this.state.grounded && this.state.vy > 3.0) {
+              this.dialogue.triggerEvent("air_time");
+            }
+            if (events.bumpStrength > 0) {
+              this.dialogue.triggerEvent("collision", {
+                intensity: events.bumpStrength,
+                sfxOnly: events.bumpStrength < 0.28,
+              });
+              this.cameraCtrl.addShake(events.bumpStrength * 0.55);
+              this.spawnImpactSparks(events.bumpStrength);
+            }
+            if (events.landedStrength > 0.25) {
+              this.cameraCtrl.addShake(events.landedStrength * 0.28);
+              this.spawnLandingDust();
+            }
+          }
+
+          // City-specific ambience: Kolkata Tram bell & Mumbai/Chennai coastal surf!
+          this.tramBellCooldown = Math.max(0, this.tramBellCooldown - FIXED_DT);
+          const tp = this.cityWorld.getTramPosition();
+          if (tp && this.tramBellCooldown <= 0 && Math.hypot(this.state.x - tp.x, this.state.z - tp.z) < 28) {
+            this.tramBellCooldown = 6.5;
+            this.ringTramBell();
+          }
+          this.ambientWaveCooldown = Math.max(0, this.ambientWaveCooldown - FIXED_DT);
+          if (this.activeCitySpec.ambienceKind === "coastal" && this.ambientWaveCooldown <= 0) {
+            this.ambientWaveCooldown = 5.5;
+            this.playCoastalWaveSwell();
+          }
+
+          // Landmark Discovery checks
+          for (const lm of this.activeCitySpec.landmarks) {
+            if (Math.hypot(this.state.x - lm.x, this.state.z - lm.z) <= lm.discoverRadius) {
+              if (useGameStore.getState().markLandmarkDiscovered(lm.id, lm.rewardCoins)) {
+                this.dialogue.playSfx("bonus_bling", 1);
+                this.emitDiscovery({
+                  id: ++this.discoverySeq,
+                  name: lm.name,
+                  localName: lm.localName,
+                  description: lm.description,
+                  rewardCoins: lm.rewardCoins,
+                });
+              }
+            }
+          }
+
+          this.wasGrounded = this.state.grounded;
+          this.wasDrifting = this.state.isDrifting;
+        }
       }
 
       this.routeTimer -= FIXED_DT;
@@ -836,15 +1114,17 @@ export class CityDeliveryEngine {
       };
     }
 
-    this.syncVisuals(frameDt);
-    this.emitContinuousParticles(frameDt, frameThrottle, isMenu);
+    if (!this.playerCrash.isActive) {
+      this.syncVisuals(frameDt);
+      this.emitContinuousParticles(frameDt, frameThrottle, isMenu);
+    }
 
     const speedRatio = this.state.speed / SCOOTER_PHYSICS.maxSpeed;
     this.scooterAudio.update(
-      speedRatio,
-      frameThrottle,
-      this.state.isDrifting,
-      this.state.boostTimer > 0,
+      this.playerCrash.isActive ? 0 : speedRatio,
+      this.playerCrash.isActive ? false : frameThrottle,
+      !this.playerCrash.isActive && this.state.isDrifting,
+      !this.playerCrash.isActive && this.state.boostTimer > 0,
       !isMenu && !blocked
     );
 
@@ -861,7 +1141,8 @@ export class CityDeliveryEngine {
       isMenu,
       this.input.isDragging,
       frameDt,
-      this.elapsed
+      this.elapsed,
+      this.lastCrashFocus
     );
 
     this.renderer.render(this.scene, this.camera);
@@ -872,10 +1153,10 @@ export class CityDeliveryEngine {
       this.onHudUpdate({
         speedKmh: Math.round(Math.abs(this.state.forwardSpeed) * 3.55),
         speedRatio: clamp(speedRatio, 0, 1.35),
-        isDrifting: this.state.isDrifting,
+        isDrifting: !this.playerCrash.isActive && this.state.isDrifting,
         driftTier: this.state.driftTier,
         driftProgress: chargeNorm,
-        isBoosting: this.state.boostTimer > 0,
+        isBoosting: !this.playerCrash.isActive && this.state.boostTimer > 0,
         isReversing: this.state.isReversing,
         isBraking: this.state.isBraking,
         grounded: this.state.grounded,
@@ -885,6 +1166,8 @@ export class CityDeliveryEngine {
         parcel: this.lastParcelSnap,
         cityId: this.activeCitySpec.id,
         cityName: this.activeCitySpec.name,
+        crashState: this.playerCrash.state,
+        parcelNotice: this.parcelNotice,
       });
     }
   };
@@ -1043,6 +1326,25 @@ export class CityDeliveryEngine {
         startScale: 0.25,
         endScale: 0.06,
         opacity: 0.95,
+      });
+    }
+  }
+
+  private spawnCrashDust(x: number, y: number, z: number, count: number): void {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      this.particles.emit({
+        x: x + Math.cos(a) * 0.35,
+        y: Math.max(0.14, y - 0.15),
+        z: z + Math.sin(a) * 0.35,
+        vx: Math.cos(a) * (1.2 + Math.random() * 2.4),
+        vy: 0.7 + Math.random() * 1.1,
+        vz: Math.sin(a) * (1.2 + Math.random() * 2.4),
+        color: i % 2 === 0 ? "#e8dcc4" : "#cbd5e1",
+        life: 0.55,
+        startScale: 0.28,
+        endScale: 0.95,
+        opacity: 0.65,
       });
     }
   }
