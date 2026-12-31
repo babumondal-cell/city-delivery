@@ -67,7 +67,12 @@ export interface CrashUpdateResult {
 const GRAVITY = 21.5;
 const RIDER_RADIUS = 0.42;
 const LYING_CLEARANCE = 0.34;
-const STANDING_HIP_HEIGHT = 0.56;
+/** Matches RiderRig exact straight-leg drop: thigh (0.34) + shin (0.34) + foot sole (0.095) */
+const STANDING_HIP_HEIGHT = 0.775;
+// Seated riding leg angles (matching riderModel.ts!)
+const RIDE_HIP_X = -1.32;
+const RIDE_KNEE_X = 1.46;
+const RIDE_ANKLE_X = -0.14;
 
 /**
  * Reusable zero-allocation arcade rider ejection, articulated ragdoll tumble,
@@ -489,35 +494,35 @@ export class RiderCrashController {
         this.stateTimer = 0;
       }
     } else if (this.state === "recovering") {
-      // Rider pushes up off the road to standing height & shakes off dizziness!
-      const p = clamp(this.stateTimer / 0.72, 0, 1);
+      // Rider pushes up off the road to full upright standing height & clears ALL riding pose rotations!
+      const p = clamp(this.stateTimer / 0.78, 0, 1);
       const rg = sampleHeight(this.rx, this.rz);
-      const targetStandY = Math.max(0, rg.height) + STANDING_HIP_HEIGHT;
-      this.ry = damp(this.ry, targetStandY, 8.5, dt);
-      this.rRotX = dampAngle(this.rRotX, 0, 8.5, dt);
-      this.rRotZ = dampAngle(this.rRotZ, 0, 8.5, dt);
+      const targetStandY = Math.max(0, rg.height) + (this.activeRig?.standingHipHeight ?? STANDING_HIP_HEIGHT);
+      this.ry = damp(this.ry, targetStandY, 9.5, dt);
+      this.rRotX = dampAngle(this.rRotX, 0, 10, dt);
+      this.rRotZ = dampAngle(this.rRotZ, 0, 10, dt);
 
       const toScootYaw = Math.atan2(this.sx - this.rx, this.sz - this.rz);
-      this.rRotY = dampAngle(this.rRotY, toScootYaw, 6.5, dt);
+      this.rRotY = dampAngle(this.rRotY, toScootYaw, 7.5, dt);
 
       this.detachedObj.position.set(this.rx, this.ry, this.rz);
       this.detachedObj.rotation.set(this.rRotX, this.rRotY, this.rRotZ, "YXZ");
       this.applyRagdollLimbPose(elapsed, "recover", p);
 
-      if (this.stateTimer >= 0.72) {
+      if (this.stateTimer >= 0.78) {
         this.state = "returning_to_scooter";
         this.stateTimer = 0;
       }
     } else if (this.state === "returning_to_scooter") {
-      // Walk/jog smoothly back to the left side of the upright scooter
+      // Walk/jog smoothly upright back to the left side of the upright scooter (feet grounded!)
       const sideX = this.sx + Math.cos(this.sYaw) * 0.95;
       const sideZ = this.sz - Math.sin(this.sYaw) * 0.95;
       const dx = sideX - this.rx;
       const dz = sideZ - this.rz;
       const dist = Math.hypot(dx, dz);
 
-      const walkSpeed = 5.4;
-      if (dist > 0.28 && this.stateTimer < 3.0) {
+      const walkSpeed = 5.0;
+      if (dist > 0.28 && this.stateTimer < 3.2) {
         const step = Math.min(dist, walkSpeed * dt);
         this.rx += (dx / dist) * step;
         this.rz += (dz / dist) * step;
@@ -525,15 +530,15 @@ export class RiderCrashController {
       }
 
       const rg = sampleHeight(this.rx, this.rz);
-      const bob = Math.abs(Math.sin(elapsed * 12)) * 0.06;
-      this.ry = Math.max(0, rg.height) + STANDING_HIP_HEIGHT + bob;
-      this.rRotX = 0.08;
+      const bob = Math.abs(Math.sin(elapsed * 10.5)) * 0.032;
+      this.ry = Math.max(0, rg.height) + (this.activeRig?.standingHipHeight ?? STANDING_HIP_HEIGHT) + bob;
+      this.rRotX = 0;
       this.rRotZ = 0;
       this.detachedObj.position.set(this.rx, this.ry, this.rz);
-      this.detachedObj.rotation.set(this.rRotX, this.rRotY, this.rRotZ, "YXZ");
+      this.detachedObj.rotation.set(0, this.rRotY, 0, "YXZ");
       this.applyRagdollLimbPose(elapsed, "walk");
 
-      if (dist <= 0.42 || this.stateTimer >= 3.0) {
+      if (dist <= 0.42 || this.stateTimer >= 3.2) {
         this.mountStartX = this.rx;
         this.mountStartY = this.ry;
         this.mountStartZ = this.rz;
@@ -611,72 +616,106 @@ export class RiderCrashController {
     if (!rig) return;
 
     if (phase === "air") {
-      // Hilarious floppy cartoon-ragdoll limbs flailing mid-air!
+      // Floppy airborne ragdoll flailing (true hip, knee & ankle articulation!)
+      rig.torsoPivot.position.set(0, 0.09, 0.02);
       rig.torsoPivot.rotation.set(Math.sin(t * 14) * 0.25, Math.cos(t * 11) * 0.22, Math.sin(t * 13) * 0.2);
       rig.headPivot.rotation.set(Math.cos(t * 18) * 0.28, Math.sin(t * 15) * 0.3, 0);
       rig.leftShoulder.rotation.set(-2.3 + Math.sin(t * 17) * 0.55, 0.3, -0.75 + Math.cos(t * 14) * 0.3);
       rig.rightShoulder.rotation.set(-2.1 + Math.cos(t * 16) * 0.55, -0.3, 0.75 + Math.sin(t * 13) * 0.3);
       rig.leftElbow.rotation.set(-0.3 + Math.sin(t * 20) * 0.3, 0, 0);
       rig.rightElbow.rotation.set(-0.3 + Math.cos(t * 19) * 0.3, 0, 0);
-      rig.leftLeg.position.set(0.16, 0.02, 0.0);
-      rig.rightLeg.position.set(-0.16, 0.02, 0.0);
-      rig.leftLeg.rotation.set(-0.55 + Math.sin(t * 16) * 0.45, 0, -0.26);
-      rig.rightLeg.rotation.set(-1.15 + Math.cos(t * 15) * 0.45, 0, 0.26);
+      rig.leftLeg.position.set(0.145, 0, 0);
+      rig.rightLeg.position.set(-0.145, 0, 0);
+      rig.leftLeg.rotation.set(-0.45 + Math.sin(t * 16) * 0.48, 0, -0.22);
+      rig.rightLeg.rotation.set(0.25 + Math.cos(t * 15) * 0.48, 0, 0.22);
+      rig.leftKnee.rotation.set(0.55 + Math.sin(t * 14) * 0.35, 0, 0);
+      rig.rightKnee.rotation.set(0.45 + Math.cos(t * 13) * 0.35, 0, 0);
+      rig.leftAnkle.rotation.set(0.1, 0, 0);
+      rig.rightAnkle.rotation.set(0.1, 0, 0);
     } else if (phase === "grounded") {
-      // Spread-eagle groan with comical head shake!
-      rig.torsoPivot.rotation.set(-0.1, 0, 0.08);
+      // Spread-eagle sprawled flat on road with dizzy head shake
+      rig.torsoPivot.position.set(0, 0.09, 0.02);
+      rig.torsoPivot.rotation.set(-0.08, 0, 0.06);
       rig.headPivot.rotation.set(0.12, Math.sin(t * 9) * 0.35, 0);
-      rig.leftShoulder.rotation.set(-0.6, 0.25, -1.15);
+      rig.leftShoulder.rotation.set(-0.5, 0.25, -1.15);
       rig.rightShoulder.rotation.set(-0.4, -0.25, 1.2);
       rig.leftElbow.rotation.set(-0.35, 0, 0);
       rig.rightElbow.rotation.set(-0.45, 0, 0);
-      rig.leftLeg.position.set(0.18, 0.02, 0.0);
-      rig.rightLeg.position.set(-0.18, 0.02, 0.0);
-      rig.leftLeg.rotation.set(-0.92, 0, -0.22);
-      rig.rightLeg.rotation.set(-0.96, 0, 0.28);
+      rig.leftLeg.position.set(0.15, 0, 0);
+      rig.rightLeg.position.set(-0.15, 0, 0);
+      rig.leftLeg.rotation.set(-0.12, 0, -0.24);
+      rig.rightLeg.rotation.set(0.08, 0, 0.26);
+      rig.leftKnee.rotation.set(0.28, 0, 0);
+      rig.rightKnee.rotation.set(0.18, 0, 0);
+      rig.leftAnkle.rotation.set(0.12, 0, 0);
+      rig.rightAnkle.rotation.set(0.12, 0, 0);
     } else if (phase === "recover") {
-      // Push up off asphalt & brush off jacket!
-      const shake = (1 - progress) * Math.sin(t * 16) * 0.28;
-      rig.torsoPivot.rotation.set(0.35 * (1 - progress), 0, 0);
-      rig.headPivot.rotation.set(0.15 * (1 - progress), shake, 0);
-      rig.leftShoulder.rotation.set(THREE.MathUtils.lerp(0.4, 1.32, progress), 0, -0.22);
-      rig.rightShoulder.rotation.set(THREE.MathUtils.lerp(0.4, 1.32, progress), 0, 0.22);
-      rig.leftElbow.rotation.set(-0.35, 0, 0);
-      rig.rightElbow.rotation.set(-0.35, 0, 0);
-      rig.leftLeg.position.set(0.145, 0.02, 0.0);
-      rig.rightLeg.position.set(-0.145, 0.02, 0.0);
-      rig.leftLeg.rotation.set(-0.98, 0, 0);
-      rig.rightLeg.rotation.set(-0.98, 0, 0);
+      // Smoothly push up & straighten hips, knees, ankles, spine, head & arms into neutral standing human pose!
+      const ease = 1 - Math.pow(1 - progress, 3);
+      const shake = (1 - ease) * Math.sin(t * 16) * 0.25;
+      rig.torsoPivot.position.set(0, 0.09, 0.02);
+      rig.torsoPivot.rotation.set(0.45 * (1 - ease), 0, 0);
+      rig.headPivot.rotation.set(0.18 * (1 - ease), shake, 0);
+      rig.leftShoulder.rotation.set(THREE.MathUtils.lerp(0.55, 1.48, ease), 0.06, THREE.MathUtils.lerp(-0.4, -0.14, ease));
+      rig.rightShoulder.rotation.set(THREE.MathUtils.lerp(0.55, 1.48, ease), -0.06, THREE.MathUtils.lerp(0.4, 0.14, ease));
+      rig.leftElbow.rotation.set(THREE.MathUtils.lerp(-0.6, -0.18, ease), 0, 0);
+      rig.rightElbow.rotation.set(THREE.MathUtils.lerp(-0.6, -0.18, ease), 0, 0);
+      rig.leftLeg.position.set(0.145, 0, 0);
+      rig.rightLeg.position.set(-0.145, 0, 0);
+      // Bend knees gently mid-rise, ending 100% straight (0, 0, 0)!
+      const kneeRise = Math.sin(progress * Math.PI) * 0.55;
+      rig.leftLeg.rotation.set(-kneeRise * 0.55, 0, 0);
+      rig.rightLeg.rotation.set(-kneeRise * 0.55, 0, 0);
+      rig.leftKnee.rotation.set(kneeRise, 0, 0);
+      rig.rightKnee.rotation.set(kneeRise, 0, 0);
+      rig.leftAnkle.rotation.set(-kneeRise * 0.45, 0, 0);
+      rig.rightAnkle.rotation.set(-kneeRise * 0.45, 0, 0);
     } else if (phase === "walk") {
-      const swing = Math.sin(t * 12);
-      rig.torsoPivot.rotation.set(0.12, swing * 0.08, 0);
-      rig.headPivot.rotation.set(-0.08, 0, 0);
-      rig.leftLeg.position.set(0.145, 0.02, 0.0);
-      rig.rightLeg.position.set(-0.145, 0.02, 0.0);
-      rig.leftLeg.rotation.set(-0.98 + swing * 0.45, 0, 0);
-      rig.rightLeg.rotation.set(-0.98 - swing * 0.45, 0, 0);
-      rig.leftShoulder.rotation.set(1.38 - swing * 0.6, 0.06, -0.18);
-      rig.rightShoulder.rotation.set(1.38 + swing * 0.6, -0.06, 0.18);
-      rig.leftElbow.rotation.set(-0.35, 0, 0);
-      rig.rightElbow.rotation.set(-0.35, 0, 0);
+      // Genuine upright human walking cycle: straight spine, hip stride, real backward knee bend, flat grounded feet!
+      const swing = Math.sin(t * 10.5);
+      const lHipX = -swing * 0.42;
+      const rHipX = swing * 0.42;
+      // Knee bends positively (+X = backward) naturally when each leg lifts/swings forward
+      const lKneeX = Math.max(0, swing) * 0.56 + 0.04;
+      const rKneeX = Math.max(0, -swing) * 0.56 + 0.04;
+      // Ankle counter-rotates so shoe stays horizontal to ground
+      const lAnkleX = -(lHipX + lKneeX) * 0.72;
+      const rAnkleX = -(rHipX + rKneeX) * 0.72;
+
+      rig.torsoPivot.position.set(0, 0.09, 0.02);
+      rig.torsoPivot.rotation.set(0.05, -swing * 0.1, swing * 0.025);
+      rig.headPivot.rotation.set(-0.04, swing * 0.08, 0);
+
+      rig.leftLeg.position.set(0.145, 0, 0);
+      rig.rightLeg.position.set(-0.145, 0, 0);
+      rig.leftLeg.rotation.set(lHipX, 0, 0);
+      rig.rightLeg.rotation.set(rHipX, 0, 0);
+      rig.leftKnee.rotation.set(lKneeX, 0, 0);
+      rig.rightKnee.rotation.set(rKneeX, 0, 0);
+      rig.leftAnkle.rotation.set(lAnkleX, 0, 0);
+      rig.rightAnkle.rotation.set(rAnkleX, 0, 0);
+
+      // Natural opposite arm swing hanging straight down from shoulders
+      rig.leftShoulder.rotation.set(1.48 + swing * 0.44, 0.05, -0.14);
+      rig.rightShoulder.rotation.set(1.48 - swing * 0.44, -0.05, 0.14);
+      rig.leftElbow.rotation.set(-0.34 - Math.max(0, -swing) * 0.22, 0, 0);
+      rig.rightElbow.rotation.set(-0.34 - Math.max(0, swing) * 0.22, 0, 0);
     } else {
-      // Mounting: blend smoothly back to seated scooter riding pose!
-      rig.leftLeg.position.set(
-        THREE.MathUtils.lerp(0.145, 0.175, progress),
-        0.02,
-        THREE.MathUtils.lerp(0.0, 0.06, progress)
-      );
-      rig.rightLeg.position.set(
-        THREE.MathUtils.lerp(-0.145, -0.175, progress),
-        0.02,
-        THREE.MathUtils.lerp(0.0, 0.06, progress)
-      );
-      rig.leftLeg.rotation.set(THREE.MathUtils.lerp(-0.98, 0, progress), 0, 0);
-      rig.rightLeg.rotation.set(THREE.MathUtils.lerp(-0.98, 0, progress), 0, 0);
-      rig.torsoPivot.rotation.set(0.18 * progress, 0, 0);
-      rig.headPivot.rotation.set(-0.1 * progress, 0, 0);
-      rig.leftShoulder.rotation.set(THREE.MathUtils.lerp(1.3, 0.1, progress), 0, 0);
-      rig.rightShoulder.rotation.set(THREE.MathUtils.lerp(1.3, 0.1, progress), 0, 0);
+      // Mounting: smoothly transition from upright standing straight legs into seated scooter riding pose!
+      const ease = 1 - Math.pow(1 - progress, 3);
+      rig.leftLeg.position.set(THREE.MathUtils.lerp(0.145, 0.175, ease), 0, THREE.MathUtils.lerp(0, 0.04, ease));
+      rig.rightLeg.position.set(THREE.MathUtils.lerp(-0.145, -0.175, ease), 0, THREE.MathUtils.lerp(0, 0.04, ease));
+      rig.leftLeg.rotation.set(THREE.MathUtils.lerp(0, RIDE_HIP_X, ease), 0, 0);
+      rig.rightLeg.rotation.set(THREE.MathUtils.lerp(0, RIDE_HIP_X, ease), 0, 0);
+      rig.leftKnee.rotation.set(THREE.MathUtils.lerp(0, RIDE_KNEE_X, ease), 0, 0);
+      rig.rightKnee.rotation.set(THREE.MathUtils.lerp(0, RIDE_KNEE_X, ease), 0, 0);
+      rig.leftAnkle.rotation.set(THREE.MathUtils.lerp(0, RIDE_ANKLE_X, ease), 0, 0);
+      rig.rightAnkle.rotation.set(THREE.MathUtils.lerp(0, RIDE_ANKLE_X, ease), 0, 0);
+      rig.torsoPivot.position.set(0, 0.09, 0.02);
+      rig.torsoPivot.rotation.set(THREE.MathUtils.lerp(0, 0.18, ease), 0, 0);
+      rig.headPivot.rotation.set(THREE.MathUtils.lerp(0, -0.1, ease), 0, 0);
+      rig.leftShoulder.rotation.set(THREE.MathUtils.lerp(1.48, 0.1, ease), 0, 0);
+      rig.rightShoulder.rotation.set(THREE.MathUtils.lerp(1.48, 0.1, ease), 0, 0);
       rig.leftElbow.rotation.set(-0.25, 0, 0);
       rig.rightElbow.rotation.set(-0.25, 0, 0);
       void this.zeroVec;

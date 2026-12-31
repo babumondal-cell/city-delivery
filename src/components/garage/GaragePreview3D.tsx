@@ -122,7 +122,7 @@ export function GaragePreview3D({
     turntable.add(scooter.root);
 
     const standMount = new THREE.Group();
-    standMount.position.set(0, 0.62, 0);
+    standMount.position.set(0, 0.775, 0);
     turntable.add(standMount);
 
     let activeRider: RiderRig | null = null;

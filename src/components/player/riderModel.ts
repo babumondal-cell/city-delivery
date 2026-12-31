@@ -32,8 +32,19 @@ export interface RiderRig {
   rightShoulder: THREE.Group;
   leftElbow: THREE.Group;
   rightElbow: THREE.Group;
+  /** Hip pivot groups (rotation.x = 0 is straight vertical standing thigh; negative raises thigh forward for riding) */
   leftLeg: THREE.Group;
   rightLeg: THREE.Group;
+  /** Knee pivot groups (rotation.x = 0 is straight leg; positive bends shin backward naturally) */
+  leftKnee: THREE.Group;
+  rightKnee: THREE.Group;
+  /** Ankle pivot groups (keeps shoe sole flat on ground/floorboard) */
+  leftAnkle: THREE.Group;
+  rightAnkle: THREE.Group;
+  /** Straight-leg vertical distance from pelvis root center to bottom of shoe sole */
+  standingHipHeight: number;
+  /** Explicitly clears every riding/crash joint rotation into a clean upright neutral standing pose */
+  resetSkeletonPose: () => void;
   updatePose: (params: RiderPoseParams) => void;
 }
 
@@ -127,54 +138,72 @@ export function buildCharacterRig(
     }
   }
 
-  // --- Legs (reposition cleanly between seated riding and standing showroom!) ---
-  const makeLeg = (side: 1 | -1): THREE.Group => {
-    const legGroup = new THREE.Group();
-    legGroup.position.set(side * 0.175, 0.02, 0.06);
+  // --- Articulated 3-joint Legs (Hip -> Knee -> Ankle -> Flat Foot) ---
+  // In neutral (0, 0, 0) rotation, legs hang straight vertically downward — a true standing human skeleton!
+  // Exact straight drop from hip pivot (y=0) to shoe sole bottom: 0.34 (thigh) + 0.34 (shin) + 0.095 (foot) = 0.775m.
+  const THIGH_LEN = 0.34;
+  const SHIN_LEN = 0.34;
+  const STANDING_HIP_HEIGHT = 0.775;
 
-    const thigh = new THREE.Mesh(trackGeo(new THREE.CapsuleGeometry(0.082, 0.26, 6, 10)), pantsMat);
-    thigh.rotation.x = Math.PI * 0.42;
-    thigh.position.set(side * 0.02, -0.05, 0.18);
+  const makeLeg = (side: 1 | -1) => {
+    const hip = new THREE.Group();
+    hip.position.set(side * 0.145, 0, 0);
+
+    const thigh = new THREE.Mesh(trackGeo(new THREE.CapsuleGeometry(0.082, 0.22, 6, 10)), pantsMat);
+    thigh.position.set(0, -THIGH_LEN * 0.5, 0);
     thigh.castShadow = true;
-    legGroup.add(thigh);
+    hip.add(thigh);
 
-    const shin = new THREE.Mesh(trackGeo(new THREE.CapsuleGeometry(0.072, 0.3, 6, 10)), pantsMat);
-    shin.rotation.x = -0.14;
-    shin.position.set(side * 0.03, -0.28, 0.31);
+    const knee = new THREE.Group();
+    knee.position.set(0, -THIGH_LEN, 0);
+    hip.add(knee);
+
+    const shin = new THREE.Mesh(trackGeo(new THREE.CapsuleGeometry(0.072, 0.22, 6, 10)), pantsMat);
+    shin.position.set(0, -SHIN_LEN * 0.5, 0);
     shin.castShadow = true;
-    legGroup.add(shin);
+    knee.add(shin);
 
-    // Footwear style (Sneakers / Sandals / Boots)
+    const ankle = new THREE.Group();
+    ankle.position.set(0, -SHIN_LEN, 0);
+    knee.add(ankle);
+
+    // Footwear style (Sneakers / Sandals / Boots) — sole bottom rests flush at y = -0.095
     if (custom.shoesStyle === "boots") {
-      const boot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.138, 0.15, 0.25)), shoeMat);
-      boot.position.set(side * 0.03, -0.46, 0.35);
+      const boot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.138, 0.14, 0.25)), shoeMat);
+      boot.position.set(0, -0.025, 0.055);
       boot.castShadow = true;
-      legGroup.add(boot);
+      ankle.add(boot);
     } else if (custom.shoesStyle === "sandals") {
-      const foot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.125, 0.058, 0.22)), skinMat);
-      foot.position.set(side * 0.03, -0.495, 0.35);
-      legGroup.add(foot);
+      const foot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.125, 0.056, 0.22)), skinMat);
+      foot.position.set(0, -0.044, 0.048);
+      ankle.add(foot);
       const strap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.132, 0.032, 0.08)), shoeMat);
-      strap.position.set(side * 0.03, -0.47, 0.36);
-      legGroup.add(strap);
+      strap.position.set(0, -0.02, 0.06);
+      ankle.add(strap);
       const sole = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.134, 0.026, 0.24)), shoeMat);
-      sole.position.set(side * 0.03, -0.532, 0.35);
-      legGroup.add(sole);
+      sole.position.set(0, -0.082, 0.05);
+      ankle.add(sole);
     } else {
-      const shoe = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.13, 0.09, 0.24)), shoeMat);
-      shoe.position.set(side * 0.03, -0.49, 0.35);
+      const shoe = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.13, 0.078, 0.24)), shoeMat);
+      shoe.position.set(0, -0.024, 0.05);
       shoe.castShadow = true;
-      legGroup.add(shoe);
+      ankle.add(shoe);
       const sole = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.136, 0.032, 0.25)), soleMat);
-      sole.position.set(side * 0.03, -0.535, 0.35);
-      legGroup.add(sole);
+      sole.position.set(0, -0.079, 0.05);
+      ankle.add(sole);
     }
 
-    return legGroup;
+    return { hip, knee, ankle };
   };
 
-  const leftLeg = makeLeg(1);
-  const rightLeg = makeLeg(-1);
+  const leftLegObj = makeLeg(1);
+  const rightLegObj = makeLeg(-1);
+  const leftLeg = leftLegObj.hip;
+  const rightLeg = rightLegObj.hip;
+  const leftKnee = leftLegObj.knee;
+  const rightKnee = rightLegObj.knee;
+  const leftAnkle = leftLegObj.ankle;
+  const rightAnkle = rightLegObj.ankle;
   root.add(leftLeg);
   root.add(rightLeg);
 
@@ -556,28 +585,64 @@ export function buildCharacterRig(
     elbow.rotation.set(bend * 0.85, 0, 0);
   };
 
+  const resetSkeletonPose = () => {
+    torsoPivot.position.set(0, 0.09, 0.02);
+    torsoPivot.rotation.set(0, 0, 0);
+    headPivot.rotation.set(0, 0, 0);
+    leftLeg.position.set(0.145, 0, 0);
+    rightLeg.position.set(-0.145, 0, 0);
+    leftLeg.rotation.set(0, 0, 0);
+    rightLeg.rotation.set(0, 0, 0);
+    leftKnee.rotation.set(0, 0, 0);
+    rightKnee.rotation.set(0, 0, 0);
+    leftAnkle.rotation.set(0, 0, 0);
+    rightAnkle.rotation.set(0, 0, 0);
+    leftArm.shoulder.rotation.set(1.48, 0.06, -0.14);
+    rightArm.shoulder.rotation.set(1.48, -0.06, 0.14);
+    leftArm.elbow.rotation.set(-0.18, 0, 0);
+    rightArm.elbow.rotation.set(-0.18, 0, 0);
+  };
+
+  // Start seated riding constants (right-handed Y-up: -X hip raises thigh forward +Z, +X knee bends shin back down)
+  const RIDE_HIP_X = -1.32;
+  const RIDE_KNEE_X = 1.46;
+  const RIDE_ANKLE_X = -0.14;
+
   const setLegPose = (standing: boolean, driftLean: number, steer: number, t: number, mode?: AnimationPreviewState) => {
     if (standing) {
-      // Straight upright showroom stance (feet on ground)
-      leftLeg.rotation.set(-0.98, 0, 0);
-      rightLeg.rotation.set(-0.98, 0, 0);
-      leftLeg.position.set(0.145, 0.02, 0.0);
-      rightLeg.position.set(-0.145, 0.02, 0.0);
+      // True straight upright standing skeleton (hips, knees & ankles straight vertically!)
+      leftLeg.position.set(0.145, 0, 0);
+      rightLeg.position.set(-0.145, 0, 0);
+      leftLeg.rotation.set(0, 0, 0);
+      rightLeg.rotation.set(0, 0, 0);
+      leftKnee.rotation.set(0, 0, 0);
+      rightKnee.rotation.set(0, 0, 0);
+      leftAnkle.rotation.set(0, 0, 0);
+      rightAnkle.rotation.set(0, 0, 0);
 
       if (mode === "victory") {
         const bounce = Math.abs(Math.sin(t * 7)) * 0.08;
         root.position.y = bounce;
+        leftKnee.rotation.x = Math.max(0, Math.sin(t * 7)) * 0.14;
+        rightKnee.rotation.x = Math.max(0, Math.sin(t * 7)) * 0.14;
       } else if (mode === "falling") {
-        leftLeg.rotation.set(-0.55, 0, -0.32);
-        rightLeg.rotation.set(-1.35, 0, 0.28);
+        leftLeg.rotation.set(-0.42, 0, -0.24);
+        rightLeg.rotation.set(0.32, 0, 0.22);
+        leftKnee.rotation.set(0.55, 0, 0);
+        rightKnee.rotation.set(0.35, 0, 0);
       } else {
         root.position.y = 0;
       }
     } else {
-      leftLeg.position.set(0.175, 0.02, 0.06);
-      rightLeg.position.set(-0.175, 0.02, 0.06);
-      leftLeg.rotation.set(0, 0, driftLean && steer > 0.25 ? -0.22 : 0);
-      rightLeg.rotation.set(0, 0, driftLean && steer < -0.25 ? 0.22 : 0);
+      // Proper bent seated scooter riding pose (thighs forward, shins down, feet flat on floorboard!)
+      leftLeg.position.set(0.175, 0, 0.04);
+      rightLeg.position.set(-0.175, 0, 0.04);
+      leftLeg.rotation.set(RIDE_HIP_X, 0, driftLean && steer > 0.25 ? -0.2 : 0);
+      rightLeg.rotation.set(RIDE_HIP_X, 0, driftLean && steer < -0.25 ? 0.2 : 0);
+      leftKnee.rotation.set(RIDE_KNEE_X, 0, 0);
+      rightKnee.rotation.set(RIDE_KNEE_X, 0, 0);
+      leftAnkle.rotation.set(RIDE_ANKLE_X, 0, 0);
+      rightAnkle.rotation.set(RIDE_ANKLE_X, 0, 0);
     }
   };
 
@@ -743,6 +808,12 @@ export function buildCharacterRig(
     rightElbow: rightArm.elbow,
     leftLeg,
     rightLeg,
+    leftKnee,
+    rightKnee,
+    leftAnkle,
+    rightAnkle,
+    standingHipHeight: STANDING_HIP_HEIGHT,
+    resetSkeletonPose,
     updatePose,
   };
 }
