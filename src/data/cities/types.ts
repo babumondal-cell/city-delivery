@@ -23,7 +23,6 @@ export interface RoadSegment {
   isBridge?: boolean;
   /** Optional bridge deck peak height above y=0 */
   peakY?: number;
-  /** Number of traffic lanes per direction */
   lanes: number;
   speedLimit: number;
   hasTramRail?: boolean;
@@ -37,9 +36,7 @@ export interface CityLandmark {
   description: string;
   x: number;
   z: number;
-  /** Discovery radius (m) */
   discoverRadius: number;
-  /** Accessible road-side pickup/dropoff point for parcels & route GPS */
   dropX: number;
   dropZ: number;
   rewardCoins: number;
@@ -55,6 +52,13 @@ export interface CityPalette {
   buildingColors: string[];
   accentColor: string;
   riverColor: string;
+  /** City-specific local taxi/bus palette */
+  taxiColor: string;
+  busColor: string;
+  busStripe: string;
+  autoColor: string;
+  treeColor: string;
+  treeAltColor: string;
 }
 
 export interface CitySpec {
@@ -64,6 +68,8 @@ export interface CitySpec {
   tagline: string;
   description: string;
   status: "playable" | "coming_soon";
+  thumbnailUrl: string;
+  ambienceKind: "kolkata" | "urban_metro" | "coastal" | "garden" | "market";
   trafficDifficulty: 1 | 2 | 3 | 4 | 5;
   trafficLabel: string;
   landmarks: CityLandmark[];

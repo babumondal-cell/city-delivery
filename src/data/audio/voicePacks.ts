@@ -1,11 +1,16 @@
 import { DialogueEventId } from "./dialogueDefinitions";
 
+export type VoiceLanguage = "hi" | "bn" | "en";
+
 export type VoicePackId =
   | "raju_hero"
   | "bunty_nervous"
   | "didi_toofan"
   | "kabir_chill"
-  | "pinky_turbo";
+  | "pinky_turbo"
+  | "dada_bengali"
+  | "boudi_bengali"
+  | "rocky_english";
 
 export interface DialogueLine {
   /** Unique ID matching expected file: /audio/dialogues/<packId>/<id>.mp3 */
@@ -25,6 +30,7 @@ export interface DialogueLine {
 export interface VoicePack {
   id: VoicePackId;
   name: string;
+  language: VoiceLanguage;
   tagline: string;
   gender: "male" | "female";
   badgeColor: string;
@@ -59,6 +65,7 @@ export const VOICE_PACKS: Record<VoicePackId, VoicePack> = {
   raju_hero: {
     id: "raju_hero",
     name: 'Raju "Hero"',
+    language: "hi",
     tagline: "Dramatic & Overconfident",
     gender: "male",
     badgeColor: "#ff9f1c",
@@ -148,6 +155,7 @@ export const VOICE_PACKS: Record<VoicePackId, VoicePack> = {
   bunty_nervous: {
     id: "bunty_nervous",
     name: 'Bunty "Hawa"',
+    language: "hi",
     tagline: "Funny & Easily Frightened",
     gender: "male",
     badgeColor: "#3a86ff",
@@ -230,6 +238,7 @@ export const VOICE_PACKS: Record<VoicePackId, VoicePack> = {
   didi_toofan: {
     id: "didi_toofan",
     name: 'Didi "Toofan"',
+    language: "hi",
     tagline: "Fierce & Competitive",
     gender: "female",
     badgeColor: "#e53935",
@@ -311,6 +320,7 @@ export const VOICE_PACKS: Record<VoicePackId, VoicePack> = {
   kabir_chill: {
     id: "kabir_chill",
     name: 'Kabir "Chill"',
+    language: "hi",
     tagline: "Cool & Sarcastic",
     gender: "male",
     badgeColor: "#2a9d8f",
@@ -392,6 +402,7 @@ export const VOICE_PACKS: Record<VoicePackId, VoicePack> = {
   pinky_turbo: {
     id: "pinky_turbo",
     name: 'Pinky "Turbo"',
+    language: "hi",
     tagline: "Overexcited & Hyper",
     gender: "female",
     badgeColor: "#d65a7e",
@@ -466,6 +477,233 @@ export const VOICE_PACKS: Record<VoicePackId, VoicePack> = {
       horn_action: [
         L("pinky_turbo", "horn_action_01", "Peep-peep! Hello duniya!", "Bright cheerful shout", "पीप-पीप! हेलो दुनिया!"),
         L("pinky_turbo", "horn_action_02", "Smile karo, Turbo aa rahi hai!", "Bubbly street greet", "स्माइल करो, टर्बो आ रही है!"),
+      ],
+    },
+  },
+
+  dada_bengali: {
+    id: "dada_bengali",
+    name: 'Dada "Adda"',
+    language: "bn",
+    tagline: "Bengali Comedy & Meme Energy",
+    gender: "male",
+    badgeColor: "#facc15",
+    personality: "Classic Kolkata comedy legend bringing chaotic Bengali reactions to every traffic jam!",
+    ttsPitch: 1.0,
+    ttsRate: 1.08,
+    lines: {
+      race_start: [
+        L("dada_bengali", "race_start_01", "Chol bhai, dour!", "Punchy cheerful Kolkata launch", "চল ভাই, দৌড়!", true),
+        L("dada_bengali", "race_start_02", "Humba humba rumba rumba! Shuru!", "Goofy rhythmic meme chant", "হুম্বা হুম্বা রুম্বা রুম্বা! শুরু!", true),
+      ],
+      parcel_pickup: [
+        L("dada_bengali", "parcel_pickup_01", "Darun hoyeche! Parcel peyechi!", "Proud thrilled cheer", "দারুণ হয়েছে! পার্সেল পেয়েছি!", true),
+        L("dada_bengali", "parcel_pickup_02", "Chapa nei, mal amar!", "Cool cheeky grab", "চাপ নেই, মাল আমার!"),
+      ],
+      parcel_stolen: [
+        L("dada_bengali", "parcel_stolen_01", "Ki korchish bhai?! Parcel de!", "Shocked comedic outburst", "কি করছিস ভাই? পার্সেল দে!", true),
+        L("dada_bengali", "parcel_stolen_02", "Eta ki holo?! Aare baba!", "Dramatic gasp", "এটা কি হলো? আরে বাবা!"),
+      ],
+      overtaking: [
+        L("dada_bengali", "overtaking_01", "Side dao dada, taratari!", "Classic Park Street horn call", "সাইড দাও দাদা, তাড়াতাড়ি!", true),
+        L("dada_bengali", "overtaking_02", "Ebar dekh speed kake bole!", "Playful swagger pass", "এবার দেখ স্পিড কাকে বলে!"),
+      ],
+      collision: [
+        L("dada_bengali", "collision_01", "Ebar toh gelo!", "Classic dramatic groaning meme", "এবার তো গেলো!", true),
+        L("dada_bengali", "collision_02", "Aare baba! Scooter shesh!", "Startled comedic yelp", "আরে বাবা! স্কুটার শেষ!"),
+      ],
+      delivery_success: [
+        L("dada_bengali", "delivery_success_01", "Darun hoyeche boss!", "Ecstatic celebration", "দারুণ হয়েছে বস!", true),
+        L("dada_bengali", "delivery_success_02", "Ebar mishti doi hobe!", "Happy Kolkata celebration", "এবার মিষ্টি দই হবে!"),
+      ],
+      winning: [
+        L("dada_bengali", "winning_01", "Jite gechi! Humba rumba!", "Over-the-top victory cheer", "জিতে গেছি! হুম্বা রুম্বা!", true),
+        L("dada_bengali", "winning_02", "Amrai sherar shera!", "Heroic triumphant roar", "আমরাই সেরার সেরা!"),
+      ],
+      losing: [
+        L("dada_bengali", "losing_01", "Aare baba, kopal kharap!", "Funny dramatic sigh", "আরে বাবা, কপাল খারাপ!"),
+        L("dada_bengali", "losing_02", "Porer bar dekhe nebo!", "Determined grin", "পরের বার দেখে নেবো!"),
+      ],
+      punch_hit: [
+        L("dada_bengali", "punch_hit_01", "Dhoro! Ekta bhalo shot!", "Playful comic hit", "ধরো! একটা ভালো শট!"),
+        L("dada_bengali", "punch_hit_02", "Dishoom dada!", "Classic fun punch", "ডিশুম দাদা!"),
+      ],
+      got_punched: [
+        L("dada_bengali", "got_punched_01", "Ki korchish bhai! Chashma ullo!", "Dizzy comedic protest", "কি করছিস ভাই! চশমা উড়লো!"),
+        L("dada_bengali", "got_punched_02", "Eta ki holo rey!", "Wide-eyed shock", "এটা কি হলো রে!"),
+      ],
+      fall_scooter: [
+        L("dada_bengali", "fall_scooter_01", "Ebar toh puro gelo!", "Tumbling laugh", "এবার তো পুরো গেলো!"),
+        L("dada_bengali", "fall_scooter_02", "Rasta ta ektu beshi shokto!", "Deadpan groaning", "রাস্তাটা একটু বেশি শক্ত!"),
+      ],
+      near_miss: [
+        L("dada_bengali", "near_miss_01", "Orey baba, ektu te bachlam!", "Breathless relief", "ওরে বাবা, একটুর জন্য বাঁচলাম!"),
+        L("dada_bengali", "near_miss_02", "Yellow taxi ghure gelo bhai!", "Excited Kolkata dodge", "হলুদ ট্যাক্সি ঘুরে গেল ভাই!"),
+      ],
+      bonus_reward: [
+        L("dada_bengali", "bonus_reward_01", "Fatafati bonus peyechi!", "Thrilled coin cheer", "ফাটাফাটি বোনাস পেয়েছি!"),
+        L("dada_bengali", "bonus_reward_02", "Aaj cha ar singara pakka!", "Joyful Kolkata treat", "আজ চা আর সিঙ্গাড়া পাকা!"),
+      ],
+      acceleration_boost: [
+        L("dada_bengali", "acceleration_boost_01", "Chol bhai, rocket chharlam!", "Turbo blast shout", "চল ভাই, রকেট ছাড়লাম!", true),
+        L("dada_bengali", "acceleration_boost_02", "Full speed! Darun!", "Hyped zoom", "ফুল স্পিড! দারুণ!"),
+      ],
+      drift_release: [
+        L("dada_bengali", "drift_release_01", "Darun drift bhai!", "Impressed whistle", "দারুণ ড্রিফ্ট ভাই!"),
+        L("dada_bengali", "drift_release_02", "Chaka ghurche jor!", "Excited cheer", "চাকা ঘুরছে জোর!"),
+      ],
+      air_time: [
+        L("dada_bengali", "air_time_01", "Howrah Bridge upore ure gelam!", "Hilarious flying cheer", "হাওড়া ব্রিজের উপরে উড়ে গেলাম!"),
+        L("dada_bengali", "air_time_02", "Aare baba, ami urcchi!", "Joyful gasp", "আরে বাবা, আমি উড়ছি!"),
+      ],
+      horn_action: [
+        L("dada_bengali", "horn_action_01", "Side dao bhai, late hoye jacche!", "Urgent funny horn", "সাইড দাও ভাই, লেট হয়ে যাচ্ছে!"),
+        L("dada_bengali", "horn_action_02", "Ting ting! Tram asche na!", "Playful Kolkata joke", "টিং টিং! ট্রাম আসছে না!"),
+      ],
+    },
+  },
+
+  boudi_bengali: {
+    id: "boudi_bengali",
+    name: 'Mimi "Toofan"',
+    language: "bn",
+    tagline: "Fierce Bengali Street Queen",
+    gender: "female",
+    badgeColor: "#16a34a",
+    personality: "Fast-talking energetic Kolkata racer who outruns yellow taxis with style!",
+    ttsPitch: 1.06,
+    ttsRate: 1.12,
+    lines: {
+      race_start: [
+        L("boudi_bengali", "race_start_01", "Chol bhai, dour shuru!", "Fierce cheerful start", "চল ভাই, দৌড় শুরু!", true),
+        L("boudi_bengali", "race_start_02", "Ajke amai keu thamate parbe na!", "Unstoppable energy", "আজকে আমায় কেউ থামাতে পারবে না!"),
+      ],
+      parcel_pickup: [
+        L("boudi_bengali", "parcel_pickup_01", "Amar parcel! Keu chhuyo na!", "Playful fierce grab", "আমার পার্সেল! কেউ ছুঁয়ো না!", true),
+        L("boudi_bengali", "parcel_pickup_02", "Darun! Cholo delivery kori!", "Happy sprint", "দারুণ! চলো ডिलीভারি করি!"),
+      ],
+      parcel_stolen: [
+        L("boudi_bengali", "parcel_stolen_01", "Ki korchish bhai! Fera ekhuni!", "Fiery shock", "কি করছিস ভাই! ফেরা এখুনি!", true),
+        L("boudi_bengali", "parcel_stolen_02", "Eta ki holo! Chhere debo na!", "Dramatic chase cry", "এটা কি হলো! ছেড়ে দেবো না!"),
+      ],
+      overtaking: [
+        L("boudi_bengali", "overtaking_01", "Side dao, age jabo!", "Confident zoom", "সাইড দাও, আগে যাবো!"),
+        L("boudi_bengali", "overtaking_02", "Ektu jore chalao dada!", "Teasing pass", "একটু জোরে চালাও দাদা!"),
+      ],
+      collision: [
+        L("boudi_bengali", "collision_01", "Ebar toh gelo! Chokh kholo!", "Feisty yell", "এবার তো গেলো! চোখ খোলো!", true),
+        L("boudi_bengali", "collision_02", "Aare baba, kichu dekhe chalao!", "Comedic scold", "আরে বাবা, কিছু দেখে চালাও!"),
+      ],
+      delivery_success: [
+        L("boudi_bengali", "delivery_success_01", "Fatafati delivery hoyeche!", "Big grin cheer", "ফাটাফাটি ডেলিভারি হয়েছে!", true),
+        L("boudi_bengali", "delivery_success_02", "Darun hoyeche boss!", "Proud bow", "দারুণ হয়েছে বস!"),
+      ],
+      winning: [
+        L("boudi_bengali", "winning_01", "Bolechilam! Amrai pro!", "Boss victory laugh", "বলেছিলাম! আমরাই প্রো!", true),
+        L("boudi_bengali", "winning_02", "Ebar party hobe Kolkata style!", "Huge celebration", "এবার পার্টি হবে কলকাতা স্টাইল!"),
+      ],
+      losing: [
+        L("boudi_bengali", "losing_01", "Ebar lucky chilo, porer bar dekhbo!", "Sassy shrug", "এবার লাকি ছিল, পরের বার দেখবো!"),
+        L("boudi_bengali", "losing_02", "Aare baba, khub kache chilam!", "Dramatic pout", "আরে বাবা, খুব কাছে ছিলাম!"),
+      ],
+      punch_hit: [
+        L("boudi_bengali", "punch_hit_01", "Nao! Fatafati bonk!", "Playful punch", "নাও! ফাটাফাটি বঙ্ক!"),
+      ],
+      got_punched: [
+        L("boudi_bengali", "got_punched_01", "Aare! Etota baje khela?", "Playful outrage", "আরে! এতটা বাজে খেলা?"),
+      ],
+      fall_scooter: [
+        L("boudi_bengali", "fall_scooter_01", "Dhat! Keu dekheni toh?", "Embarrassed giggle", "ধ্যাত! কেউ দেখেনি তো?"),
+      ],
+      near_miss: [
+        L("boudi_bengali", "near_miss_01", "Uff! Darun cut chilo!", "Excited gasp", "উফ! দারুণ কাট ছিল!"),
+      ],
+      bonus_reward: [
+        L("boudi_bengali", "bonus_reward_01", "Khub bhalo! Bonus peye gechi!", "Delighted cheer", "খুব ভালো! বোনাস পেয়ে গেছি!"),
+      ],
+      acceleration_boost: [
+        L("boudi_bengali", "acceleration_boost_01", "Toofan mode ON! Chol!", "High-energy turbo", "তুফান মোড অন! চল!"),
+      ],
+      drift_release: [
+        L("boudi_bengali", "drift_release_01", "Kya style! Darun drift!", "Smooth smirk", "দারুণ ড্রিফ্ট!"),
+      ],
+      air_time: [
+        L("boudi_bengali", "air_time_01", "Akashe ure gelam!", "Joyful soar", "আকাশে উড়ে গেলাম!"),
+      ],
+      horn_action: [
+        L("boudi_bengali", "horn_action_01", "Side din please, urgent parcel!", "Fast polite honk", "সাইড দিন প্লিজ, আর্জেন্ট পার্সেল!"),
+      ],
+    },
+  },
+
+  rocky_english: {
+    id: "rocky_english",
+    name: 'Rocky "Rush"',
+    language: "en",
+    tagline: "Indian-English Arcade Hype",
+    gender: "male",
+    badgeColor: "#38bdf8",
+    personality: "Hyper street-arcade commentator hyping every bridge jump, drift & parcel steal!",
+    ttsPitch: 1.0,
+    ttsRate: 1.12,
+    lines: {
+      race_start: [
+        L("rocky_english", "race_start_01", "Full throttle boss, let's roll!", "Punchy arcade launch", "Full throttle boss, let's roll!", true),
+        L("rocky_english", "race_start_02", "City traffic, get ready!", "Energetic hype", "City traffic, get ready!"),
+      ],
+      parcel_pickup: [
+        L("rocky_english", "parcel_pickup_01", "Parcel secured! Zoom time!", "Thrilled grab", "Parcel secured! Zoom time!", true),
+        L("rocky_english", "parcel_pickup_02", "Mission locked, move move move!", "Action hype", "Mission locked, move move move!"),
+      ],
+      parcel_stolen: [
+        L("rocky_english", "parcel_stolen_01", "Hey! Give back my parcel!", "Comedic shock", "Hey! Give back my parcel!", true),
+        L("rocky_english", "parcel_stolen_02", "Plot twist! Catch that rider!", "Dramatic shout", "Plot twist! Catch that rider!"),
+      ],
+      overtaking: [
+        L("rocky_english", "overtaking_01", "Clean overtake! See ya!", "Cocky laugh", "Clean overtake! See ya!", true),
+        L("rocky_english", "overtaking_02", "Too slow buddy, move aside!", "Playful taunt", "Too slow buddy, move aside!"),
+      ],
+      collision: [
+        L("rocky_english", "collision_01", "Whoa! Watch the scooter bro!", "Startled yelp", "Whoa! Watch the scooter bro!", true),
+        L("rocky_english", "collision_02", "Oof! That left a dent!", "Comedic groan", "Oof! That left a dent!"),
+      ],
+      delivery_success: [
+        L("rocky_english", "delivery_success_01", "Five stars! Mission successful!", "Big celebration", "Five stars! Mission successful!", true),
+        L("rocky_english", "delivery_success_02", "Hot and fresh delivery done!", "Cheerful fist pump", "Hot and fresh delivery done!"),
+      ],
+      winning: [
+        L("rocky_english", "winning_01", "Absolute legend! Victory!", "Epic hype", "Absolute legend! Victory!", true),
+        L("rocky_english", "winning_02", "Party time boss, we crushed it!", "Ecstatic roar", "Party time boss, we crushed it!"),
+      ],
+      losing: [
+        L("rocky_english", "losing_01", "Next race is totally ours!", "Upbeat grin", "Next race is totally ours!"),
+      ],
+      punch_hit: [
+        L("rocky_english", "punch_hit_01", "Boom! Arcade bonk!", "Playful punch", "Boom! Arcade bonk!"),
+      ],
+      got_punched: [
+        L("rocky_english", "got_punched_01", "Hey! Helmet check!", "Dizzy joke", "Hey! Helmet check!"),
+      ],
+      fall_scooter: [
+        L("rocky_english", "fall_scooter_01", "Gravity wins that round!", "Laughing tumble", "Gravity wins that round!"),
+      ],
+      near_miss: [
+        L("rocky_english", "near_miss_01", "Oh! Close shave boss!", "Thrilled gasp", "Oh! Close shave boss!"),
+      ],
+      bonus_reward: [
+        L("rocky_english", "bonus_reward_01", "Bonus coins! Cha-ching!", "Excited sparkle", "Bonus coins! Cha-ching!"),
+      ],
+      acceleration_boost: [
+        L("rocky_english", "acceleration_boost_01", "Turbo boost engaged!", "Speedy hype", "Turbo boost engaged!", true),
+      ],
+      drift_release: [
+        L("rocky_english", "drift_release_01", "Slick drift! Fire sparks!", "Smooth cheer", "Slick drift! Fire sparks!"),
+      ],
+      air_time: [
+        L("rocky_english", "air_time_01", "Flying over the city!", "Soaring yell", "Flying over the city!"),
+      ],
+      horn_action: [
+        L("rocky_english", "horn_action_01", "Beep beep! Coming through!", "Bright horn shout", "Beep beep! Coming through!"),
       ],
     },
   },

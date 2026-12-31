@@ -40,10 +40,12 @@ const INITIAL_HUD: HudSnapshot = {
     targetDeliveries: 3,
     distanceToGoalM: 120,
   },
+  cityId: "kolkata",
   cityName: "Kolkata",
 };
 
 const INITIAL_MINIMAP: MinimapFrameData = {
+  cityId: "kolkata",
   playerX: 0,
   playerZ: -124,
   playerYaw: 0,

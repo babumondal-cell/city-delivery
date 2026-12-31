@@ -23,6 +23,7 @@ import { ModelInspectionReport } from "@/utils/uploadValidator";
 import { clamp } from "@/utils/math";
 
 export type GameMode = "menu" | "playing";
+export type PlayMode = "race" | "free_ride";
 
 const SAVE_KEY = "city-delivery-rush-save-v3";
 
@@ -67,6 +68,7 @@ interface PersistedSave {
   // City progression
   selectedCityId: CityId;
   discoveredLandmarks: string[];
+  playMode: PlayMode;
 }
 
 const DEFAULT_UPGRADES: Record<ScooterModelId, ScooterUpgrades> = {
@@ -99,6 +101,7 @@ const DEFAULT_SAVE: PersistedSave = {
 
   selectedCityId: "kolkata",
   discoveredLandmarks: [],
+  playMode: "race",
 };
 
 function loadSave(): PersistedSave {
@@ -155,6 +158,7 @@ function persistSave(s: GameStoreState): void {
     useCustomModelInRace: s.useCustomModelInRace,
     selectedCityId: s.selectedCityId,
     discoveredLandmarks: s.discoveredLandmarks,
+    playMode: s.playMode,
   };
   try {
     window.localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
@@ -234,6 +238,7 @@ interface GameStoreState extends PersistedSave {
   toggleCitySelection: () => void;
   setPhotoMode: (enabled: boolean) => void;
   selectCity: (id: CityId) => void;
+  setPlayMode: (mode: PlayMode) => void;
   markLandmarkDiscovered: (landmarkId: string, rewardCoins: number) => boolean;
 }
 
@@ -436,6 +441,10 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   setPhotoMode: (photoMode) => set({ photoMode }),
   selectCity: (selectedCityId) => {
     set({ selectedCityId });
+    persistSave(get());
+  },
+  setPlayMode: (playMode) => {
+    set({ playMode });
     persistSave(get());
   },
   markLandmarkDiscovered: (landmarkId, rewardCoins) => {

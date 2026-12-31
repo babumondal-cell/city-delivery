@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { CHARACTER_MAP, CharacterId } from "@/data/characters";
 import { DEFAULT_SCOOTER_PALETTE } from "@/data/scooterConfig";
-import { sampleKolkataHeight } from "@/data/cities/kolkata";
+import { CitySpec } from "@/data/cities/types";
+import { sampleCityHeight } from "@/data/cities/allPlayableSpecs";
 import { CityGraph, findNearestNode, findRoute } from "@/systems/city/cityNavigation";
 import { ProceduralTexturePack } from "@/components/environment/proceduralTextures";
 import { buildScooterRig, ScooterRig } from "@/components/player/scooterModel";
@@ -55,24 +56,28 @@ export class RacerAISystem {
   readonly group = new THREE.Group();
   readonly riders: AIRider[] = [];
   private graph: CityGraph;
+  private spec: CitySpec;
   private gripL = new THREE.Vector3();
   private gripR = new THREE.Vector3();
   private gripLLocal = new THREE.Vector3();
   private gripRLocal = new THREE.Vector3();
 
   constructor(
+    spec: CitySpec,
     graph: CityGraph,
     textures: ProceduralTexturePack,
     tracker: ResourceTracker
   ) {
+    this.spec = spec;
     this.graph = graph;
+    const baseSpawn = spec.spawn;
     const spawns: Array<[number, number]> = [
-      [-4, -110],
-      [5, -90],
-      [0, -45],
-      [55, 0],
-      [-55, -100],
-      [110, -25],
+      [baseSpawn.x - 4.5, baseSpawn.z + 12],
+      [baseSpawn.x + 4.5, baseSpawn.z + 24],
+      [baseSpawn.x - 3.5, baseSpawn.z + 48],
+      [spec.nodes[Math.min(2, spec.nodes.length - 1)]?.x ?? 45, spec.nodes[Math.min(2, spec.nodes.length - 1)]?.z ?? 0],
+      [spec.nodes[Math.min(7, spec.nodes.length - 1)]?.x ?? -45, spec.nodes[Math.min(7, spec.nodes.length - 1)]?.z ?? 45],
+      [spec.nodes[Math.min(12, spec.nodes.length - 1)]?.x ?? 90, spec.nodes[Math.min(12, spec.nodes.length - 1)]?.z ?? -45],
     ];
 
     AI_ROSTER.forEach((def, idx) => {
@@ -158,7 +163,7 @@ export class RacerAISystem {
       r.x += fx * r.speed * dt;
       r.z += fz * r.speed * dt;
 
-      const ground = sampleKolkataHeight(r.x, r.z);
+      const ground = sampleCityHeight(this.spec.id, r.x, r.z);
       r.y = ground.surface === "water" ? 0 : ground.height;
       r.wheelAngle += (r.speed / 0.275) * dt;
 

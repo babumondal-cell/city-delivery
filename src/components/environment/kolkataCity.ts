@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { HOOGHLY_RIVER, KOLKATA_SPEC, sampleKolkataHeight } from "@/data/cities/kolkata";
 import { ProceduralTexturePack } from "@/components/environment/proceduralTextures";
+import { populateStreetProps } from "@/components/environment/cityBuilder";
 import { AABBCollider, createBoxCollider } from "@/utils/collision";
 import { makeCanvasTexture, ResourceTracker } from "@/utils/textures";
 
@@ -742,7 +743,8 @@ export function buildKolkataCity(
   });
 
   // --- LANDMARK 7: NEW MARKET CLOCKTOWER (X=55, Z=-48) ---
-  const nmRed = trackMat(new THREE.MeshStandardMaterial({ color: "#b93f32", roughness: 0.72 }));
+  const nmTex = textures.facadePalette("#b93f32", "#fff2d6", 2);
+  const nmRed = trackMat(new THREE.MeshStandardMaterial({ map: nmTex, roughness: 0.72 }));
   const nmGroup = new THREE.Group();
   nmGroup.position.set(55, 0, -48);
   const nmHall = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(46, 12, 34)), nmRed);
@@ -820,7 +822,7 @@ export function buildKolkataCity(
     signals.set(id, { nodeId: id, ewGreen, ewRed, nsGreen, nsRed });
   });
 
-  // --- INSTANCED COLONIAL KOLKATA SKYLINE (160+ buildings, only 7 draw calls!) ---
+  // --- INSTANCED COLONIAL KOLKATA SKYLINE (dense street-hugging blocks!) ---
   const bldgColors = KOLKATA_SPEC.palette.buildingColors;
   const buckets: THREE.Matrix4[][] = bldgColors.map(() => []);
   const bGeo = trackGeo(new THREE.BoxGeometry(1, 1, 1));
@@ -851,14 +853,14 @@ export function buildKolkataCity(
     return false;
   };
 
-  for (let gx = -268; gx <= 278; gx += 32) {
-    for (let gz = -260; gz <= 260; gz += 32) {
-      if (isReserved(gx, gz, 18)) continue;
-      const w = 16 + rand() * 8;
-      const d = 16 + rand() * 8;
+  for (let gx = -268; gx <= 278; gx += 25) {
+    for (let gz = -260; gz <= 260; gz += 25) {
+      if (isReserved(gx, gz, 13)) continue;
+      const w = 15 + rand() * 7;
+      const d = 15 + rand() * 7;
       // Taller commercial towers around Esplanade/EM Bypass, lower colonial near Park St/Howrah
-      const nearHub = Math.hypot(gx, gz) < 110 || gx > 200;
-      const h = (nearHub ? 16 : 9) + rand() * (nearHub ? 28 : 14);
+      const nearHub = Math.hypot(gx, gz) < 120 || gx > 195;
+      const h = (nearHub ? 15 : 10) + rand() * (nearHub ? 28 : 15);
       const colorIdx = Math.floor(rand() * bldgColors.length);
 
       dummy.position.set(gx, h * 0.5, gz);
@@ -933,6 +935,33 @@ export function buildKolkataCity(
   group.add(trunkInst);
   group.add(crownInst);
 
+  // Add bustling Kolkata streetlamps & colourful street vendor umbrellas lining every avenue!
+  populateStreetProps(
+    group,
+    xRoads.map((r) => r.x),
+    zRoads.map((r) => r.z),
+    (px, pz) => !isReserved(px, pz, 2),
+    tracker
+  );
+
+  // Subtle bobbing country boats floating on the Hooghly River beneath Howrah Bridge!
+  const boatMat = trackMat(new THREE.MeshStandardMaterial({ color: "#7c4a24", roughness: 0.78 }));
+  const canopyMat = trackMat(new THREE.MeshStandardMaterial({ color: "#facc15", roughness: 0.5 }));
+  const riverBoats: Array<{ g: THREE.Group; phase: number }> = [];
+  for (let i = 0; i < 6; i++) {
+    const bg = new THREE.Group();
+    const hull = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.6, 1.1, 7.6)), boatMat);
+    bg.add(hull);
+    const hood = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.1, 1.1, 3.2, 8, 1, false, 0, Math.PI)), canopyMat);
+    hood.rotation.z = Math.PI * 0.5;
+    hood.rotation.y = Math.PI * 0.5;
+    hood.position.y = 0.6;
+    bg.add(hood);
+    bg.position.set(HOOGHLY_RIVER.centerX + (i % 2 === 0 ? -16 : 16), HOOGHLY_RIVER.waterY + 0.35, -160 + i * 58);
+    riverBoats.push({ g: bg, phase: i * 1.3 });
+    group.add(bg);
+  }
+
   let tramZ = 40;
   let tramDir = 1;
 
@@ -940,8 +969,11 @@ export function buildKolkataCity(
     // Rotate Nicco Park Ferris Wheel smoothly
     ferris.rotation.z = elapsed * 0.35;
 
-    // Gentle Hooghly River shimmer scroll
+    // Gentle Hooghly River shimmer scroll & boat bobbing
     waterTex.offset.y = (elapsed * 0.04) % 1;
+    riverBoats.forEach((b) => {
+      b.g.position.y = HOOGHLY_RIVER.waterY + 0.35 + Math.sin(elapsed * 2.1 + b.phase) * 0.22;
+    });
 
     // Slow drifting clouds
     for (let i = 0; i < clouds.length; i++) {

@@ -402,6 +402,22 @@ export function buildScooterRig(
   exhaustTip.position.set(-0.34, 0.36, -0.99);
   bodyPivot.add(exhaustTip);
 
+  // Rear coiled suspension shock absorbers (visual mechanical polish!)
+  const springGeo = trackGeo(new THREE.CylinderGeometry(0.036, 0.036, 0.28, 8));
+  [-0.22, 0.22].forEach((sx) => {
+    const shock = new THREE.Mesh(springGeo, chromeMat);
+    shock.position.set(sx, 0.39, -0.62);
+    shock.rotation.x = 0.28;
+    bodyPivot.add(shock);
+    const coil = new THREE.Mesh(
+      trackGeo(new THREE.TorusGeometry(0.044, 0.012, 6, 12)),
+      bodyMat
+    );
+    coil.rotation.x = Math.PI * 0.5 + 0.28;
+    coil.position.set(sx, 0.42, -0.61);
+    bodyPivot.add(coil);
+  });
+
   // --- Rear Insulated Delivery Box (Signature iconic silhouette!) ---
   const rack = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.56, 0.04, 0.54)), darkMetalMat);
   rack.position.set(0, 0.94, -0.96);
@@ -493,6 +509,23 @@ export function buildScooterRig(
   const headlight = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(0.088, 16)), headlightMat);
   headlight.position.set(0, 1.07, -0.095);
   steerPivot.add(headlight);
+
+  // Subtle warm forward headlight beam cone for extra arcade polish
+  const beamCone = new THREE.Mesh(
+    trackGeo(new THREE.ConeGeometry(0.55, 2.2, 12, 1, true)),
+    trackMat(
+      new THREE.MeshBasicMaterial({
+        color: "#fff3b0",
+        transparent: true,
+        opacity: 0.14,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    )
+  );
+  beamCone.rotation.x = -Math.PI * 0.5 + 0.16;
+  beamCone.position.set(0, 0.9, 1.05);
+  steerPivot.add(beamCone);
 
   // Tiny speedometer dial facing rider (-Z)
   const dial = new THREE.Mesh(

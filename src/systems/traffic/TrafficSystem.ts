@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { sampleKolkataHeight } from "@/data/cities/kolkata";
+import { CitySpec } from "@/data/cities/types";
+import { sampleCityHeight } from "@/data/cities/allPlayableSpecs";
 import { CityGraph, isSignalGreen } from "@/systems/city/cityNavigation";
 import { SignalLightMesh } from "@/components/environment/kolkataCity";
 import { ScooterState } from "@/systems/vehicle/scooterPhysics";
@@ -41,7 +42,11 @@ export interface TrafficEvents {
 
 const VEHICLE_COUNT = 28;
 
-function buildTrafficMesh(kind: TrafficVehicleKind, tracker: ResourceTracker): { group: THREE.Group; halfLen: number; halfWid: number } {
+function buildTrafficMesh(
+  kind: TrafficVehicleKind,
+  spec: CitySpec,
+  tracker: ResourceTracker
+): { group: THREE.Group; halfLen: number; halfWid: number } {
   const g = new THREE.Group();
   const tg = <T extends THREE.BufferGeometry>(geo: T) => tracker.trackGeometry(geo);
   const tm = <T extends THREE.Material>(m: T) => tracker.trackMaterial(m);
@@ -58,18 +63,16 @@ function buildTrafficMesh(kind: TrafficVehicleKind, tracker: ResourceTracker): {
   };
 
   if (kind === "bus") {
-    // Classic Kolkata blue-yellow or red-cream city bus!
-    const isBlue = Math.random() > 0.45;
     const body = new THREE.Mesh(
       tg(new THREE.BoxGeometry(2.6, 2.55, 8.8)),
-      tm(new THREE.MeshStandardMaterial({ color: isBlue ? "#2563eb" : "#dc2626", roughness: 0.45 }))
+      tm(new THREE.MeshStandardMaterial({ color: spec.palette.busColor, roughness: 0.45 }))
     );
     body.position.y = 1.65;
     body.castShadow = true;
     g.add(body);
     const band = new THREE.Mesh(
       tg(new THREE.BoxGeometry(2.64, 0.72, 8.84)),
-      tm(new THREE.MeshStandardMaterial({ color: isBlue ? "#facc15" : "#fff7ed", roughness: 0.45 }))
+      tm(new THREE.MeshStandardMaterial({ color: spec.palette.busStripe, roughness: 0.45 }))
     );
     band.position.y = 1.05;
     g.add(band);
@@ -82,7 +85,7 @@ function buildTrafficMesh(kind: TrafficVehicleKind, tracker: ResourceTracker): {
 
   if (kind === "taxi" || kind === "car") {
     const carColors = ["#38bdf8", "#f43f5e", "#f8fafc", "#a855f7", "#34d399"];
-    const bodyColor = kind === "taxi" ? "#facc15" : carColors[Math.floor(Math.random() * carColors.length)];
+    const bodyColor = kind === "taxi" ? spec.palette.taxiColor : carColors[Math.floor(Math.random() * carColors.length)];
     const bodyMat = tm(new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.34, metalness: 0.2 }));
     const lower = new THREE.Mesh(tg(new THREE.BoxGeometry(1.85, 0.72, 3.85)), bodyMat);
     lower.position.y = 0.68;
@@ -95,8 +98,12 @@ function buildTrafficMesh(kind: TrafficVehicleKind, tracker: ResourceTracker): {
     glass.position.set(0, 1.32, -0.2);
     g.add(glass);
     if (kind === "taxi") {
-      // Classic Kolkata yellow taxi black side strip & roof topper!
-      const strip = new THREE.Mesh(tg(new THREE.BoxGeometry(1.88, 0.14, 3.88)), blackMat);
+      // Mumbai kaali-peeli gets yellow roof/band; Kolkata yellow taxi gets black side trim!
+      const stripeCol = spec.id === "mumbai" ? "#facc15" : "#1f242d";
+      const strip = new THREE.Mesh(
+        tg(new THREE.BoxGeometry(1.88, 0.16, 3.88)),
+        tm(new THREE.MeshStandardMaterial({ color: stripeCol, roughness: 0.4 }))
+      );
       strip.position.y = 0.85;
       g.add(strip);
       const top = new THREE.Mesh(tg(new THREE.BoxGeometry(0.55, 0.22, 0.28)), lightMat);
@@ -108,9 +115,9 @@ function buildTrafficMesh(kind: TrafficVehicleKind, tracker: ResourceTracker): {
   }
 
   if (kind === "auto") {
-    const green = tm(new THREE.MeshStandardMaterial({ color: "#159a48", roughness: 0.36 }));
+    const lower = tm(new THREE.MeshStandardMaterial({ color: spec.palette.autoColor, roughness: 0.36 }));
     const yellow = tm(new THREE.MeshStandardMaterial({ color: "#ffd000", roughness: 0.36 }));
-    const base = new THREE.Mesh(tg(new THREE.BoxGeometry(1.36, 0.64, 2.35)), green);
+    const base = new THREE.Mesh(tg(new THREE.BoxGeometry(1.36, 0.64, 2.35)), lower);
     base.position.y = 0.58;
     base.castShadow = true;
     g.add(base);
@@ -159,9 +166,16 @@ export class TrafficSystem {
   readonly group = new THREE.Group();
   readonly agents: TrafficAgent[] = [];
   private graph: CityGraph;
+  private spec: CitySpec;
   private signals: Map<string, SignalLightMesh>;
 
-  constructor(graph: CityGraph, signals: Map<string, SignalLightMesh>, tracker: ResourceTracker) {
+  constructor(
+    spec: CitySpec,
+    graph: CityGraph,
+    signals: Map<string, SignalLightMesh>,
+    tracker: ResourceTracker
+  ) {
+    this.spec = spec;
     this.graph = graph;
     this.signals = signals;
 
@@ -184,7 +198,7 @@ export class TrafficSystem {
       if (edges.length === 0) continue;
       const edge = edges[i % edges.length];
       const kind = kinds[i % kinds.length];
-      const { group, halfLen, halfWid } = buildTrafficMesh(kind, tracker);
+      const { group, halfLen, halfWid } = buildTrafficMesh(kind, spec, tracker);
       this.group.add(group);
 
       const baseSpeed =
@@ -286,7 +300,7 @@ export class TrafficSystem {
 
       const cx = nA.x + dx * a.progress + leftX * a.laneOffset;
       const cz = nA.z + dz * a.progress + leftZ * a.laneOffset;
-      const sample = sampleKolkataHeight(cx, cz);
+      const sample = sampleCityHeight(this.spec.id, cx, cz);
       a.x = cx;
       a.y = Math.max(0, sample.height);
       a.z = cz;

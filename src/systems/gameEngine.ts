@@ -1,13 +1,14 @@
 import * as THREE from "three";
 import { DEFAULT_SCOOTER_PALETTE, SCOOTER_PHYSICS } from "@/data/scooterConfig";
 import { CHARACTER_MAP, SCOOTER_MODEL_MAP } from "@/data/characters";
-import { KOLKATA_SPEC, sampleKolkataHeight } from "@/data/cities/kolkata";
-import { CityLandmark } from "@/data/cities/types";
+import { CITY_MAP } from "@/data/cities/registry";
+import { sampleCityHeight } from "@/data/cities/allPlayableSpecs";
+import { CityId, CityLandmark, CitySpec } from "@/data/cities/types";
 import { DialogueEventId, SoundEffectId } from "@/data/audio/dialogueDefinitions";
 import { VoicePackId } from "@/data/audio/voicePacks";
 import { setActiveGroundSampler } from "@/data/testArenaConfig";
-import { createProceduralTextures } from "@/components/environment/proceduralTextures";
-import { buildKolkataCity, KolkataCityHandle } from "@/components/environment/kolkataCity";
+import { createProceduralTextures, ProceduralTexturePack } from "@/components/environment/proceduralTextures";
+import { buildCityWorld, BuiltCityWorld } from "@/components/environment/cityBuilder";
 import { buildScooterRig, ScooterRig } from "@/components/player/scooterModel";
 import { buildCharacterRig, RiderRig } from "@/components/player/riderModel";
 import { ScooterParticleEffects } from "@/components/player/particleEffects";
@@ -17,7 +18,7 @@ import { InputManager, TouchInputState } from "@/systems/input/inputManager";
 import { AudioManager } from "@/systems/audio/AudioManager";
 import { DialogueController, SubtitlePayload } from "@/systems/audio/DialogueController";
 import { ScooterAudio } from "@/systems/audio/scooterAudio";
-import { buildCityGraph, findNearestNode, findRoute } from "@/systems/city/cityNavigation";
+import { buildCityGraph, CityGraph, findNearestNode, findRoute } from "@/systems/city/cityNavigation";
 import { TrafficSystem } from "@/systems/traffic/TrafficSystem";
 import { RacerAISystem } from "@/systems/racing/RacerAISystem";
 import { ParcelSnapshot, ParcelSystem } from "@/systems/parcel/ParcelSystem";
@@ -48,6 +49,7 @@ export interface HudSnapshot {
   actionActive: boolean;
   fps: number;
   parcel: ParcelSnapshot;
+  cityId: CityId;
   cityName: string;
 }
 
@@ -71,15 +73,8 @@ export interface AudioSystemStatus {
 const FIXED_DT = 1 / 60;
 
 /**
- * Self-contained Three.js runtime powering City Delivery Rush — Kolkata Open-World!
- * Integrates:
- * - Existing scooter physics, drift/boost, camera, 9 parody characters, Garage & GLB uploads
- * - Real 179 Hindi MP3 voice clips + AudioManager + MemeSoundManager
- * - Full 640m Kolkata map (Victoria Memorial, Howrah Bridge, Science City, Alipore Zoo,
- *   Nicco Park, Park Street, New Market, Esplanade, Hooghly River, animated Tram!)
- * - 28 AI traffic vehicles obeying traffic lights + Indian left-hand lane discipline
- * - 6 competitive AI delivery riders + open-world Parcel Rush (pickup, steal, deliver, win!)
- * - Landmark discovery rewards + GPS shortest-path minimap sync!
+ * Self-contained Three.js runtime supporting ALL 7 playable Indian cities!
+ * Dynamically disposes & loads only ONE active city at a time for crisp mobile FPS.
  */
 export class CityDeliveryEngine {
   private container: HTMLElement;
@@ -87,17 +82,20 @@ export class CityDeliveryEngine {
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private sunLight: THREE.DirectionalLight;
-  private tracker = new ResourceTracker();
+  private sharedTracker = new ResourceTracker();
+  private cityTracker = new ResourceTracker();
+  private riderTracker = new ResourceTracker();
+  private textures: ProceduralTexturePack;
 
-  private city: KolkataCityHandle;
-  private cityGraph = buildCityGraph(KOLKATA_SPEC);
-  private traffic: TrafficSystem;
-  private aiRacers: RacerAISystem;
-  private parcelSys: ParcelSystem;
+  private activeCitySpec: CitySpec;
+  private cityWorld!: BuiltCityWorld;
+  private cityGraph!: CityGraph;
+  private traffic!: TrafficSystem;
+  private aiRacers!: RacerAISystem;
+  private parcelSys!: ParcelSystem;
 
   private scooter: ScooterRig;
   private rider: RiderRig | null = null;
-  private riderTracker = new ResourceTracker();
   private customModelRef: LoadedCustomModel | null = null;
   private activeLoadoutKey = "";
   private loadoutLoadToken = 0;
@@ -117,8 +115,9 @@ export class CityDeliveryEngine {
   private routePoints: Array<{ x: number; z: number }> = [];
   private routeTimer = 0;
   private tramBellCooldown = 0;
+  private ambientWaveCooldown = 0;
   private discoverySeq = 0;
-  private lastParcelSnap: ParcelSnapshot;
+  private lastParcelSnap!: ParcelSnapshot;
 
   private rafId: number | null = null;
   private lastTime = 0;
@@ -164,16 +163,9 @@ export class CityDeliveryEngine {
     this.onDiscovery = onDiscovery;
     this.onMinimapRef = minimapRef;
 
-    // Plug Kolkata bridge/road elevation sampler straight into existing scooter physics!
-    setActiveGroundSampler(sampleKolkataHeight);
+    const initialCityId = useGameStore.getState().selectedCityId;
+    this.activeCitySpec = CITY_MAP[initialCityId] ?? CITY_MAP.kolkata;
 
-    // Spawn at Chowringhee Rd looking toward Park Street, Esplanade & Victoria Memorial!
-    this.state.x = KOLKATA_SPEC.spawn.x;
-    this.state.y = 0;
-    this.state.z = KOLKATA_SPEC.spawn.z;
-    this.state.yaw = KOLKATA_SPEC.spawn.yaw;
-
-    // Centralized audio system
     this.dialogue = new DialogueController(this.audioManager, this.onSubtitle);
     this.scooterAudio = new ScooterAudio(this.audioManager);
 
@@ -198,7 +190,6 @@ export class CityDeliveryEngine {
     });
     this.unsubAudioStatus = this.audioManager.onStatusChange(() => this.pushAudioStatus());
 
-    // Renderer tuned for broad city vista & strong mobile FPS
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       powerPreference: "high-performance",
@@ -216,17 +207,12 @@ export class CityDeliveryEngine {
     this.renderer.domElement.style.touchAction = "none";
     container.appendChild(this.renderer.domElement);
 
-    // Kolkata sunlit atmosphere with wide city horizon
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(KOLKATA_SPEC.palette.skyMid);
-    this.scene.fog = new THREE.Fog(KOLKATA_SPEC.palette.fogColor, 175, 490);
-
     const w = Math.max(1, container.clientWidth);
     const h = Math.max(1, container.clientHeight);
     this.camera = new THREE.PerspectiveCamera(55, w / h, 0.3, 680);
     this.renderer.setSize(w, h, false);
 
-    // Hemisphere + crisp player-following shadow frustum
     this.scene.add(new THREE.HemisphereLight("#9cd5ff", "#d4a373", 1.2));
     this.sunLight = new THREE.DirectionalLight("#fff5dc", 2.1);
     this.sunLight.position.set(32, 48, 36);
@@ -244,41 +230,20 @@ export class CityDeliveryEngine {
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    // Shared procedural textures & Kolkata Open-World City
-    const textures = createProceduralTextures(this.tracker);
-    this.city = buildKolkataCity(textures, this.tracker);
-    this.scene.add(this.city.group);
+    this.textures = createProceduralTextures(this.sharedTracker);
 
-    // Normal AI City Traffic + 6 Competitive AI Riders + Open-World Parcel Rush
-    this.traffic = new TrafficSystem(this.cityGraph, this.city.signals, this.tracker);
-    this.scene.add(this.traffic.group);
-
-    this.aiRacers = new RacerAISystem(this.cityGraph, textures, this.tracker);
-    this.scene.add(this.aiRacers.group);
-
-    this.parcelSys = new ParcelSystem(KOLKATA_SPEC.landmarks, this.tracker);
-    this.scene.add(this.parcelSys.group);
-
-    this.lastParcelSnap = {
-      holder: "none",
-      holderName: "Unclaimed",
-      pickupLandmark: KOLKATA_SPEC.landmarks[7],
-      dropLandmark: KOLKATA_SPEC.landmarks[1],
-      playerDeliveries: 0,
-      targetDeliveries: 3,
-      distanceToGoalM: 120,
-    };
-
-    // Player Scooter & Customizable Rider
-    this.scooter = buildScooterRig(DEFAULT_SCOOTER_PALETTE, textures, this.tracker);
+    // Player Scooter & Customizable Rider (persists across city switches!)
+    this.scooter = buildScooterRig(DEFAULT_SCOOTER_PALETTE, this.textures, this.sharedTracker);
     this.scene.add(this.scooter.root);
     this.applyActiveLoadout();
 
     // Pooled VFX particles + skid marks
-    this.particles = new ScooterParticleEffects(textures, this.tracker);
+    this.particles = new ScooterParticleEffects(this.textures, this.sharedTracker);
     this.scene.add(this.particles.group);
 
-    // Input wiring (paused while modals open)
+    // Load the active city (Kolkata, Delhi, Mumbai, Bengaluru, Chennai, Hyderabad, or Jaipur!)
+    this.loadCity(this.activeCitySpec.id);
+
     this.input = new InputManager(
       {
         onFirstInteraction: () => this.unlockAudio(),
@@ -296,7 +261,6 @@ export class CityDeliveryEngine {
     );
     this.input.attach(this.renderer.domElement);
 
-    // Store reactive sync
     this.unsubStore = useGameStore.subscribe((state, prev) => {
       if (
         state.audioEnabled !== prev.audioEnabled ||
@@ -339,6 +303,10 @@ export class CityDeliveryEngine {
         this.applyActiveLoadout();
       }
 
+      if (state.selectedCityId !== prev.selectedCityId) {
+        this.loadCity(state.selectedCityId);
+      }
+
       if (state.mode === "playing" && prev.mode === "menu") {
         this.unlockAudio();
       }
@@ -347,21 +315,75 @@ export class CityDeliveryEngine {
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(container);
 
-    this.syncVisuals(0);
-    this.cameraCtrl.update(
-      this.camera,
-      this.state,
-      this.city.colliders,
-      useGameStore.getState().cameraPreset,
-      useGameStore.getState().cameraDistance,
-      true,
-      false,
-      FIXED_DT,
-      0
-    );
-
     this.lastTime = performance.now();
     this.rafId = requestAnimationFrame(this.loop);
+  }
+
+  /**
+   * Atomically builds ONLY the selected city into a fresh ResourceTracker,
+   * then swaps & disposes the previous city so a failed build never leaves an empty world.
+   */
+  loadCity(cityId: CityId): void {
+    const spec = CITY_MAP[cityId] ?? CITY_MAP.kolkata;
+    const nextTracker = new ResourceTracker();
+
+    try {
+      const nextGraph = buildCityGraph(spec);
+      const nextWorld = buildCityWorld(spec, this.textures, nextTracker);
+      const nextTraffic = new TrafficSystem(spec, nextGraph, nextWorld.signals, nextTracker);
+      const nextRacers = new RacerAISystem(spec, nextGraph, this.textures, nextTracker);
+      const nextParcel = new ParcelSystem(spec.landmarks, nextTracker);
+
+      // Swap succeeded! Now cleanly remove & dispose old city resources
+      if (this.cityWorld) this.scene.remove(this.cityWorld.group);
+      if (this.traffic) this.scene.remove(this.traffic.group);
+      if (this.aiRacers) this.scene.remove(this.aiRacers.group);
+      if (this.parcelSys) this.scene.remove(this.parcelSys.group);
+      this.cityTracker.dispose();
+
+      this.activeCitySpec = spec;
+      this.cityTracker = nextTracker;
+      this.cityGraph = nextGraph;
+      this.cityWorld = nextWorld;
+      this.traffic = nextTraffic;
+      this.aiRacers = nextRacers;
+      this.parcelSys = nextParcel;
+
+      setActiveGroundSampler((x, z) => sampleCityHeight(spec.id, x, z));
+      this.scene.background = new THREE.Color(spec.palette.skyMid);
+      this.scene.fog = new THREE.Fog(spec.palette.fogColor, 175, 490);
+
+      this.scene.add(this.cityWorld.group);
+      this.scene.add(this.traffic.group);
+      this.scene.add(this.aiRacers.group);
+      this.scene.add(this.parcelSys.group);
+
+      this.manualWaypoint = null;
+      this.routePoints = [];
+      this.routeTimer = 0;
+
+      this.lastParcelSnap = {
+        holder: "none",
+        holderName: "Unclaimed",
+        pickupLandmark: spec.landmarks[0],
+        dropLandmark: spec.landmarks[Math.min(1, spec.landmarks.length - 1)],
+        playerDeliveries: 0,
+        targetDeliveries: 3,
+        distanceToGoalM: 90,
+      };
+
+      this.resetVehicle();
+      // Step traffic & AI once immediately so vehicles are visible on roads on frame 1!
+      this.traffic.update(0, 0, this.state);
+      this.aiRacers.update(0, 0, this.state, this.parcelSys.currentTarget);
+      this.cityWorld.update(0, 0);
+      this.syncVisuals(0);
+      const store = useGameStore.getState();
+      this.cameraCtrl.snapBehind(this.state, store.cameraPreset, store.cameraDistance);
+    } catch (err) {
+      nextTracker.dispose();
+      console.error(`[CityDeliveryEngine] Failed to load city "${cityId}":`, err);
+    }
   }
 
   private clearRiderMount(): void {
@@ -473,10 +495,10 @@ export class CityDeliveryEngine {
 
   resetVehicle(): void {
     resetScooterState(this.state);
-    this.state.x = KOLKATA_SPEC.spawn.x;
+    this.state.x = this.activeCitySpec.spawn.x;
     this.state.y = 0;
-    this.state.z = KOLKATA_SPEC.spawn.z;
-    this.state.yaw = KOLKATA_SPEC.spawn.yaw;
+    this.state.z = this.activeCitySpec.spawn.z;
+    this.state.yaw = this.activeCitySpec.spawn.yaw;
     this.wasGrounded = true;
     this.wasDrifting = false;
     this.driftPeakTier = 0;
@@ -518,6 +540,29 @@ export class CityDeliveryEngine {
     });
   }
 
+  private playCoastalWaveSwell(): void {
+    const ctx = this.audioManager.context;
+    const bus = this.audioManager.sfxBus;
+    const nb = this.audioManager.sharedNoiseBuffer;
+    const st = this.audioManager.getSettings();
+    if (!ctx || !bus || !nb || ctx.state !== "running" || !st.audioEnabled || st.muted) return;
+    const src = ctx.createBufferSource();
+    src.buffer = nb;
+    const filt = ctx.createBiquadFilter();
+    filt.type = "lowpass";
+    filt.frequency.value = 340;
+    const g = ctx.createGain();
+    const now = ctx.currentTime;
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.055, now + 0.9);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 2.4);
+    src.connect(filt);
+    filt.connect(g);
+    g.connect(bus);
+    src.start(now);
+    src.stop(now + 2.5);
+  }
+
   private loop = (now: number) => {
     this.rafId = requestAnimationFrame(this.loop);
 
@@ -536,6 +581,7 @@ export class CityDeliveryEngine {
 
     const store = useGameStore.getState();
     const isMenu = store.mode === "menu";
+    const isFreeRide = store.playMode === "free_ride";
     const blocked = store.showGarage || store.showAudioSettings || store.showCitySelection;
 
     this.accumulator += frameDt;
@@ -543,15 +589,16 @@ export class CityDeliveryEngine {
     while (this.accumulator >= FIXED_DT) {
       this.accumulator -= FIXED_DT;
 
-      // Always animate Kolkata world (river, Ferris wheel, tram, traffic!) even behind title screen!
-      this.city.update(FIXED_DT, this.elapsed);
+      this.cityWorld.update(FIXED_DT, this.elapsed);
       const tEvents = this.traffic.update(FIXED_DT, this.elapsed, this.state);
-      const rEvents = this.aiRacers.update(
-        FIXED_DT,
-        this.elapsed,
-        this.state,
-        this.parcelSys.currentTarget
-      );
+
+      // Hide rival race pressure in Free Ride mode!
+      this.aiRacers.group.visible = !isFreeRide;
+      this.parcelSys.group.visible = !isFreeRide || Boolean(this.manualWaypoint);
+
+      const rEvents = isFreeRide
+        ? { overtook: false, bumpedRiderId: null }
+        : this.aiRacers.update(FIXED_DT, this.elapsed, this.state, this.parcelSys.currentTarget);
 
       if (!isMenu && !blocked) {
         const input = this.input.getVehicleInput();
@@ -559,42 +606,36 @@ export class CityDeliveryEngine {
         const events = stepScooterPhysics(
           this.state,
           input,
-          this.city.colliders,
+          this.cityWorld.colliders,
           [],
           FIXED_DT,
           this.getStatModifiers()
         );
 
-        // Parcel Rush updates (pickup, steal, deliver, win!)
-        const pRes = this.parcelSys.update(
-          FIXED_DT,
-          this.elapsed,
-          this.state,
-          this.aiRacers.riders,
-          rEvents.bumpedRiderId
-        );
-        this.lastParcelSnap = pRes.snapshot;
+        if (!isFreeRide) {
+          const pRes = this.parcelSys.update(
+            FIXED_DT,
+            this.elapsed,
+            this.state,
+            this.aiRacers.riders,
+            rEvents.bumpedRiderId
+          );
+          this.lastParcelSnap = pRes.snapshot;
 
-        if (pRes.events.pickedUpBy === "player") {
-          this.dialogue.triggerEvent("parcel_pickup");
-        } else if (pRes.events.stolenFrom === "player" || pRes.events.stolenBy === "player") {
-          this.dialogue.triggerEvent("parcel_stolen", { force: true });
-          this.cameraCtrl.addShake(0.45);
-        } else if (pRes.events.deliveredBy === "player") {
-          useGameStore.getState().addDemoCoins(150);
-          if (pRes.events.cupWon) {
-            this.dialogue.triggerEvent("winning", { force: true });
-          } else {
-            this.dialogue.triggerEvent("delivery_success", { force: true });
+          if (pRes.events.pickedUpBy === "player") {
+            this.dialogue.triggerEvent("parcel_pickup");
+          } else if (pRes.events.stolenFrom === "player" || pRes.events.stolenBy === "player") {
+            this.dialogue.triggerEvent("parcel_stolen", { force: true });
+            this.cameraCtrl.addShake(0.45);
+          } else if (pRes.events.deliveredBy === "player") {
+            useGameStore.getState().addDemoCoins(150);
+            if (pRes.events.cupWon) this.dialogue.triggerEvent("winning", { force: true });
+            else this.dialogue.triggerEvent("delivery_success", { force: true });
           }
+
+          if (rEvents.overtook) this.dialogue.triggerEvent("overtaking");
         }
 
-        // Overtaking rival Hindi voice reaction!
-        if (rEvents.overtook) {
-          this.dialogue.triggerEvent("overtaking");
-        }
-
-        // Traffic collision & near-miss Hindi reactions!
         if (tEvents.collisionStrength > 0) {
           this.dialogue.triggerEvent("collision", { intensity: tEvents.collisionStrength });
           this.cameraCtrl.addShake(tEvents.collisionStrength * 0.55);
@@ -632,16 +673,21 @@ export class CityDeliveryEngine {
           this.spawnLandingDust();
         }
 
-        // Kolkata Tram Bell ambience when gliding past the yellow heritage tram!
+        // City-specific ambience: Kolkata Tram bell & Mumbai/Chennai coastal surf!
         this.tramBellCooldown = Math.max(0, this.tramBellCooldown - FIXED_DT);
-        const tp = this.city.getTramPosition();
-        if (this.tramBellCooldown <= 0 && Math.hypot(this.state.x - tp.x, this.state.z - tp.z) < 26) {
+        const tp = this.cityWorld.getTramPosition();
+        if (tp && this.tramBellCooldown <= 0 && Math.hypot(this.state.x - tp.x, this.state.z - tp.z) < 28) {
           this.tramBellCooldown = 6.5;
           this.ringTramBell();
         }
+        this.ambientWaveCooldown = Math.max(0, this.ambientWaveCooldown - FIXED_DT);
+        if (this.activeCitySpec.ambienceKind === "coastal" && this.ambientWaveCooldown <= 0) {
+          this.ambientWaveCooldown = 5.5;
+          this.playCoastalWaveSwell();
+        }
 
         // Landmark Discovery checks
-        for (const lm of KOLKATA_SPEC.landmarks) {
+        for (const lm of this.activeCitySpec.landmarks) {
           if (Math.hypot(this.state.x - lm.x, this.state.z - lm.z) <= lm.discoverRadius) {
             if (useGameStore.getState().markLandmarkDiscovered(lm.id, lm.rewardCoins)) {
               this.dialogue.playSfx("bonus_bling", 1);
@@ -660,7 +706,6 @@ export class CityDeliveryEngine {
         this.wasDrifting = this.state.isDrifting;
       }
 
-      // Compute shortest-path GPS route every 0.8s
       this.routeTimer -= FIXED_DT;
       if (this.routeTimer <= 0) {
         this.routeTimer = 0.8;
@@ -678,17 +723,17 @@ export class CityDeliveryEngine {
       this.particles.update(FIXED_DT);
     }
 
-    // Update minimap data ref directly (ZERO React re-render cost!)
     if (this.onMinimapRef) {
       const goal = this.manualWaypoint
         ? { x: this.manualWaypoint.dropX, z: this.manualWaypoint.dropZ }
         : this.parcelSys.currentTarget;
       this.onMinimapRef.current = {
+        cityId: this.activeCitySpec.id,
         playerX: this.state.x,
         playerZ: this.state.z,
         playerYaw: this.state.yaw,
         traffic: this.traffic.agents.map((a) => ({ x: a.x, z: a.z })),
-        rivals: this.aiRacers.riders.map((r) => ({ x: r.x, z: r.z, color: r.color })),
+        rivals: isFreeRide ? [] : this.aiRacers.riders.map((r) => ({ x: r.x, z: r.z, color: r.color })),
         parcelX: this.parcelSys.parcelPosition.x,
         parcelZ: this.parcelSys.parcelPosition.z,
         goalX: goal.x,
@@ -712,7 +757,6 @@ export class CityDeliveryEngine {
       !isMenu && !blocked
     );
 
-    // Keep crisp shadow map centered on player scooter across vast Kolkata
     this.sunLight.position.set(this.state.x + 32, this.state.y + 48, this.state.z + 36);
     this.sunLight.target.position.set(this.state.x, this.state.y, this.state.z);
     this.sunLight.target.updateMatrixWorld();
@@ -720,7 +764,7 @@ export class CityDeliveryEngine {
     this.cameraCtrl.update(
       this.camera,
       this.state,
-      this.city.colliders,
+      this.cityWorld.colliders,
       store.cameraPreset,
       store.cameraDistance,
       isMenu,
@@ -748,7 +792,8 @@ export class CityDeliveryEngine {
         actionActive: this.state.actionTimer > 0.05,
         fps: this.currentFps,
         parcel: this.lastParcelSnap,
-        cityName: KOLKATA_SPEC.name,
+        cityId: this.activeCitySpec.id,
+        cityName: this.activeCitySpec.name,
       });
     }
   };
@@ -779,7 +824,7 @@ export class CityDeliveryEngine {
     this.scooter.deliveryBoxGroup.rotation.x = s.suspensionY * 0.4;
     this.scooter.brakeLightMat.emissiveIntensity = s.isBraking || s.isReversing ? 3.2 : 0.65;
 
-    const groundY = sampleKolkataHeight(s.x, s.z).height;
+    const groundY = sampleCityHeight(this.activeCitySpec.id, s.x, s.z).height;
     const airH = Math.max(0, s.y - groundY);
     this.scooter.contactShadowMesh.position.y = groundY - s.y + 0.03;
     this.scooter.contactShadowMesh.scale.setScalar(clamp(1 - airH * 0.18, 0.55, 1.0));
@@ -852,7 +897,7 @@ export class CityDeliveryEngine {
         this.skidTimer = 0.025;
         this.particles.addSkidMark(
           this.tirePos.x,
-          sampleKolkataHeight(this.tirePos.x, this.tirePos.z).height,
+          sampleCityHeight(this.activeCitySpec.id, this.tirePos.x, this.tirePos.z).height,
           this.tirePos.z,
           s.yaw + s.driftSlipVisual
         );
@@ -945,7 +990,8 @@ export class CityDeliveryEngine {
     this.dialogue.dispose();
     this.audioManager.dispose();
     this.clearRiderMount();
-    this.tracker.dispose();
+    this.cityTracker.dispose();
+    this.sharedTracker.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);

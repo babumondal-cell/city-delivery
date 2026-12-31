@@ -223,6 +223,8 @@ export const KOLKATA_SPEC: CitySpec = {
   description:
     "Race past Victoria Memorial, soar over Howrah Bridge across the Hooghly, drift down Park Street, and weave through buses & iconic yellow taxis!",
   status: "playable",
+  thumbnailUrl: "/images/cities/kolkata.jpg",
+  ambienceKind: "kolkata",
   trafficDifficulty: 4,
   trafficLabel: "Busy Heritage Traffic",
   landmarks: KOLKATA_LANDMARKS,
@@ -253,6 +255,12 @@ export const KOLKATA_SPEC: CitySpec = {
     ],
     accentColor: "#facc15", // Yellow taxi signature
     riverColor: "#2d7f9c",
+    taxiColor: "#facc15",
+    busColor: "#2563eb",
+    busStripe: "#facc15",
+    autoColor: "#159a48",
+    treeColor: "#3d9946",
+    treeAltColor: "#58b35a",
   },
   // Spawn right on Chowringhee Rd looking North straight toward Esplanade & Park St!
   // Wait: facing South (-Z) or North? Let's spawn at (-100, -150) or (0, -78) looking +Z to Esplanade

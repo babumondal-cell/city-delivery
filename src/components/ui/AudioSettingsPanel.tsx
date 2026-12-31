@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import {
   CheckCircle2,
   Mic,
@@ -16,6 +16,7 @@ import { DIALOGUE_EVENT_LIST, DialogueEventId } from "@/data/audio/dialogueDefin
 import {
   getTotalVoiceClipCount,
   VOICE_PACK_LIST,
+  VoiceLanguage,
   VoicePackId,
 } from "@/data/audio/voicePacks";
 import { AudioSystemStatus } from "@/systems/gameEngine";
@@ -91,6 +92,90 @@ export function AudioSettingsPanel({
 
   const totalClips = getTotalVoiceClipCount();
   const hasRealAudio = status.installedFiles > 0;
+  return (
+    <AudioSettingsPanelInner
+      status={status}
+      onClose={onClose}
+      onTestEvent={onTestEvent}
+      onTestVoice={onTestVoice}
+      totalClips={totalClips}
+      hasRealAudio={hasRealAudio}
+      voiceEnabled={voiceEnabled}
+      muted={muted}
+      masterVolume={masterVolume}
+      dialogueVolume={dialogueVolume}
+      sfxVolume={sfxVolume}
+      musicVolume={musicVolume}
+      voicePackId={voicePackId}
+      subtitlesEnabled={subtitlesEnabled}
+      setVoiceEnabled={setVoiceEnabled}
+      toggleMute={toggleMute}
+      setMasterVolume={setMasterVolume}
+      setDialogueVolume={setDialogueVolume}
+      setSfxVolume={setSfxVolume}
+      setMusicVolume={setMusicVolume}
+      setVoicePackId={setVoicePackId}
+      setSubtitlesEnabled={setSubtitlesEnabled}
+    />
+  );
+}
+
+const LANG_LABEL: Record<VoiceLanguage, string> = {
+  hi: "Hindi",
+  bn: "Bengali",
+  en: "English",
+};
+
+function AudioSettingsPanelInner({
+  status,
+  onClose,
+  onTestEvent,
+  onTestVoice,
+  totalClips,
+  hasRealAudio,
+  voiceEnabled,
+  muted,
+  masterVolume,
+  dialogueVolume,
+  sfxVolume,
+  musicVolume,
+  voicePackId,
+  subtitlesEnabled,
+  setVoiceEnabled,
+  toggleMute,
+  setMasterVolume,
+  setDialogueVolume,
+  setSfxVolume,
+  setMusicVolume,
+  setVoicePackId,
+  setSubtitlesEnabled,
+}: {
+  status: AudioSystemStatus;
+  onClose: () => void;
+  onTestEvent: (eventId: DialogueEventId) => void;
+  onTestVoice: (packId: VoicePackId) => void;
+  totalClips: number;
+  hasRealAudio: boolean;
+  voiceEnabled: boolean;
+  muted: boolean;
+  masterVolume: number;
+  dialogueVolume: number;
+  sfxVolume: number;
+  musicVolume: number;
+  voicePackId: VoicePackId;
+  subtitlesEnabled: boolean;
+  setVoiceEnabled: (v: boolean) => void;
+  toggleMute: () => void;
+  setMasterVolume: (v: number) => void;
+  setDialogueVolume: (v: number) => void;
+  setSfxVolume: (v: number) => void;
+  setMusicVolume: (v: number) => void;
+  setVoicePackId: (id: VoicePackId) => void;
+  setSubtitlesEnabled: (v: boolean) => void;
+}) {
+  const [langFilter, setLangFilter] = useState<"all" | VoiceLanguage>("all");
+  const visiblePacks =
+    langFilter === "all" ? VOICE_PACK_LIST : VOICE_PACK_LIST.filter((p) => p.language === langFilter);
 
   return (
     <div
@@ -100,7 +185,7 @@ export function AudioSettingsPanel({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Audio and Hindi Voice Settings"
+        aria-label="Audio and Hindi / Bengali Voice Settings"
         className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl border-[4px] border-[#16213e] bg-[#fff8eb] p-4 sm:p-6 text-[#16213e] arcade-shadow"
         onClick={(e) => e.stopPropagation()}
       >
@@ -109,7 +194,7 @@ export function AudioSettingsPanel({
           <div>
             <div className="inline-flex items-center gap-1.5 rounded-full bg-[#ff9f1c] px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#16213e] border border-[#16213e]">
               <SlidersHorizontal className="h-3 w-3" />
-              Audio & Hindi Voices
+              Hindi · Bengali · English Voices
             </div>
             <h2 className="font-display mt-1 text-xl sm:text-2xl font-black uppercase tracking-tight">
               Voice & Sound Settings
@@ -141,19 +226,17 @@ export function AudioSettingsPanel({
             {hasRealAudio ? (
               <>
                 <span className="font-black">
-                  {status.installedFiles} / {totalClips} Hindi MP3 voice clips active!
+                  {status.installedFiles} / {totalClips} MP3 voice clips active (Hindi, Bengali & English)!
                 </span>{" "}
-                Spoken reactions play automatically on gameplay events.{" "}
+                Spoken reactions fire automatically on gameplay events.{" "}
                 <span className="text-[#16213e]/75">
-                  Source: {status.voiceSource || "Installed audio files in public/audio/dialogues/"}.
-                  Drop in studio recordings anytime via <code className="rounded bg-white/70 px-1">manifest.json</code>.
+                  Source: {status.voiceSource || "public/audio/dialogues/"}. Replace with studio recordings anytime via{" "}
+                  <code className="rounded bg-white/70 px-1">manifest.json</code>.
                 </span>
               </>
             ) : (
               <>
-                <span className="font-black">No voice MP3 files installed yet.</span> Place
-                audio clips in <code className="rounded bg-white/70 px-1">public/audio/dialogues/</code>{" "}
-                and register them in <code className="rounded bg-white/70 px-1">manifest.json</code>.
+                <span className="font-black">No voice MP3 files installed yet.</span>
               </>
             )}
           </div>
@@ -204,18 +287,37 @@ export function AudioSettingsPanel({
           {status.installedMusicTracks === 0 && (
             <p className="flex items-center gap-1.5 pt-0.5 text-[11px] font-bold text-[#16213e]/65">
               <Music className="h-3.5 w-3.5" />
-              Background music loop not yet installed in <code className="rounded bg-[#16213e]/8 px-1">public/audio/music/</code>.
+              Drop background music loops into <code className="rounded bg-[#16213e]/8 px-1">public/audio/music/</code>.
             </p>
           )}
         </div>
 
-        {/* Character Voice Selector + Separate Preview */}
+        {/* Language Filter + Character Voice Selector */}
         <div className="mt-4">
-          <h3 className="font-display text-sm font-black uppercase tracking-wide">
-            Character Voice Personalities
-          </h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-display text-sm font-black uppercase tracking-wide">
+              Character Voice Personalities
+            </h3>
+            <div className="flex gap-1">
+              {(["all", "hi", "bn", "en"] as const).map((lf) => (
+                <button
+                  key={lf}
+                  type="button"
+                  onClick={() => setLangFilter(lf)}
+                  className={`rounded-lg border px-2 py-0.5 text-[10px] font-black uppercase ${
+                    langFilter === lf
+                      ? "border-[#16213e] bg-[#16213e] text-[#ffd166]"
+                      : "border-[#16213e]/25 bg-white text-[#16213e]"
+                  }`}
+                >
+                  {lf === "all" ? "All" : LANG_LABEL[lf]}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {VOICE_PACK_LIST.map((pack) => {
+            {visiblePacks.map((pack) => {
               const selected = pack.id === voicePackId;
               return (
                 <div
@@ -232,10 +334,10 @@ export function AudioSettingsPanel({
                     className="flex min-w-0 flex-1 items-start gap-2.5 text-left"
                   >
                     <span
-                      className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border-2 border-[#16213e] font-display text-xs font-black text-[#16213e]"
+                      className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border-2 border-[#16213e] font-display text-[10px] font-black uppercase text-[#16213e]"
                       style={{ backgroundColor: pack.badgeColor }}
                     >
-                      {pack.gender === "female" ? "F" : "M"}
+                      {pack.language}
                     </span>
                     <span className="min-w-0">
                       <span className="flex items-center gap-1.5 text-sm font-black leading-tight">
@@ -246,8 +348,8 @@ export function AudioSettingsPanel({
                           </span>
                         )}
                       </span>
-                      <span className="block text-[11px] font-bold text-[#16213e]/70">
-                        {pack.tagline}
+                      <span className="block text-[10px] font-bold text-[#16213e]/70">
+                        {LANG_LABEL[pack.language]} · {pack.tagline}
                       </span>
                     </span>
                   </button>

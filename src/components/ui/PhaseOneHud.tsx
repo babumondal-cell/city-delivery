@@ -87,6 +87,7 @@ export function PhaseOneHud({
   const showGarage = useGameStore((s) => s.showGarage);
   const showCitySelection = useGameStore((s) => s.showCitySelection);
   const selectedCityId = useGameStore((s) => s.selectedCityId);
+  const playMode = useGameStore((s) => s.playMode);
   const photoMode = useGameStore((s) => s.photoMode);
   const selectedCharacterId = useGameStore((s) => s.selectedCharacterId);
   const customizations = useGameStore((s) => s.customizations);
@@ -105,6 +106,7 @@ export function PhaseOneHud({
   const setShowGarage = useGameStore((s) => s.setShowGarage);
   const toggleCitySelection = useGameStore((s) => s.toggleCitySelection);
   const setShowCitySelection = useGameStore((s) => s.setShowCitySelection);
+  const setPlayMode = useGameStore((s) => s.setPlayMode);
   const setPhotoMode = useGameStore((s) => s.setPhotoMode);
 
   const activeSpec = CHARACTER_MAP[selectedCharacterId] ?? CHARACTER_MAP.raju_rush;
@@ -242,24 +244,57 @@ export function PhaseOneHud({
               <span className="block text-[#ff5c4d]">Rush</span>
             </h1>
 
-            <div className="pointer-events-auto mt-6 flex flex-col sm:flex-row items-center gap-3">
-              <button
-                type="button"
-                onClick={onStart}
-                className="arcade-btn group flex items-center gap-3 rounded-2xl border-[4px] border-[#16213e] bg-[#2ecc71] px-9 py-3.5 font-display text-2xl font-black uppercase tracking-wide text-[#16213e] arcade-shadow hover:bg-[#3ad97d]"
-              >
-                <Play className="h-7 w-7 fill-[#16213e] stroke-[#16213e] transition-transform group-hover:translate-x-0.5" />
-                Drive Now
-              </button>
+            <div className="pointer-events-auto mt-5 flex flex-col items-center gap-3">
+              {/* Mode Toggle: Delivery Race vs Free Ride */}
+              <div className="flex items-center rounded-full border-[3px] border-[#16213e] bg-[#fff8eb]/95 p-1 text-xs font-black uppercase arcade-shadow">
+                <button
+                  type="button"
+                  onClick={() => setPlayMode("race")}
+                  className={`rounded-full px-4 py-1.5 transition-colors ${
+                    playMode === "race" ? "bg-[#ff9f1c] text-[#16213e]" : "text-[#16213e]/70"
+                  }`}
+                >
+                  Delivery Race
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPlayMode("free_ride")}
+                  className={`rounded-full px-4 py-1.5 transition-colors ${
+                    playMode === "free_ride" ? "bg-[#38bdf8] text-[#16213e]" : "text-[#16213e]/70"
+                  }`}
+                >
+                  Free Ride
+                </button>
+              </div>
 
-              <button
-                type="button"
-                onClick={toggleGarage}
-                className="arcade-btn flex items-center gap-2 rounded-2xl border-[4px] border-[#16213e] bg-[#fff8eb] px-6 py-3.5 font-display text-xl font-black uppercase tracking-wide text-[#16213e] arcade-shadow hover:bg-[#ffd166]"
-              >
-                <Sparkles className="h-6 w-6 stroke-[2.6] text-[#ff9f1c]" />
-                Garage
-              </button>
+              <div className="flex flex-col sm:flex-row items-center gap-3">
+                <button
+                  type="button"
+                  onClick={onStart}
+                  className="arcade-btn group flex items-center gap-3 rounded-2xl border-[4px] border-[#16213e] bg-[#2ecc71] px-9 py-3.5 font-display text-2xl font-black uppercase tracking-wide text-[#16213e] arcade-shadow hover:bg-[#3ad97d]"
+                >
+                  <Play className="h-7 w-7 fill-[#16213e] stroke-[#16213e] transition-transform group-hover:translate-x-0.5" />
+                  Drive Now
+                </button>
+
+                <button
+                  type="button"
+                  onClick={toggleCitySelection}
+                  className="arcade-btn flex items-center gap-2 rounded-2xl border-[4px] border-[#16213e] bg-[#38bdf8] px-6 py-3.5 font-display text-xl font-black uppercase tracking-wide text-[#16213e] arcade-shadow"
+                >
+                  <MapPin className="h-6 w-6 stroke-[2.6]" />
+                  {activeCity.name}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={toggleGarage}
+                  className="arcade-btn flex items-center gap-2 rounded-2xl border-[4px] border-[#16213e] bg-[#fff8eb] px-6 py-3.5 font-display text-xl font-black uppercase tracking-wide text-[#16213e] arcade-shadow hover:bg-[#ffd166]"
+                >
+                  <Sparkles className="h-6 w-6 stroke-[2.6] text-[#ff9f1c]" />
+                  Garage
+                </button>
+              </div>
             </div>
 
             <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-[11px] sm:text-xs font-extrabold text-[#16213e]">
@@ -396,27 +431,33 @@ export function PhaseOneHud({
                 </button>
               </div>
 
-              {/* Parcel Objective Chip + Camera Zoom Preset */}
+              {/* Parcel Objective Chip (or Free Ride Pill) + Camera Zoom Preset */}
               <div className="pointer-events-auto flex flex-col items-end gap-1.5">
-                <div className="flex items-center gap-2 rounded-xl border-[2.5px] border-[#16213e] bg-[#16213e]/92 px-3 py-1 text-[11px] font-bold text-[#fff8eb] arcade-shadow">
-                  <Package
-                    className={`h-4 w-4 shrink-0 ${
-                      hud.parcel.holder === "player" ? "text-[#22c55e]" : "text-[#ff9f1c]"
-                    }`}
-                  />
-                  <div className="leading-tight text-right">
-                    <div className="text-[10px] font-black uppercase tracking-wide text-[#ffd166]">
-                      {hud.parcel.holder === "player"
-                        ? `Drop: ${hud.parcel.dropLandmark.name}`
-                        : hud.parcel.holder === "none"
-                        ? `Pickup: ${hud.parcel.pickupLandmark.name}`
-                        : `Steal from ${hud.parcel.holderName}!`}
-                    </div>
-                    <div className="text-[10px] text-white/80">
-                      {hud.parcel.distanceToGoalM}m · Delivered {hud.parcel.playerDeliveries}/{hud.parcel.targetDeliveries}
+                {playMode === "free_ride" ? (
+                  <div className="rounded-xl border-[2.5px] border-[#16213e] bg-[#38bdf8] px-3 py-1 text-[11px] font-black uppercase text-[#16213e] arcade-shadow">
+                    Free Ride · {activeCity.name}
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2 rounded-xl border-[2.5px] border-[#16213e] bg-[#16213e]/92 px-3 py-1 text-[11px] font-bold text-[#fff8eb] arcade-shadow">
+                    <Package
+                      className={`h-4 w-4 shrink-0 ${
+                        hud.parcel.holder === "player" ? "text-[#22c55e]" : "text-[#ff9f1c]"
+                      }`}
+                    />
+                    <div className="leading-tight text-right">
+                      <div className="text-[10px] font-black uppercase tracking-wide text-[#ffd166]">
+                        {hud.parcel.holder === "player"
+                          ? `Drop: ${hud.parcel.dropLandmark.name}`
+                          : hud.parcel.holder === "none"
+                          ? `Pickup: ${hud.parcel.pickupLandmark.name}`
+                          : `Steal from ${hud.parcel.holderName}!`}
+                      </div>
+                      <div className="text-[10px] text-white/80">
+                        {hud.parcel.distanceToGoalM}m · Delivered {hud.parcel.playerDeliveries}/{hud.parcel.targetDeliveries}
+                      </div>
                     </div>
                   </div>
-                </div>
+                )}
 
                 <button
                   type="button"
@@ -475,6 +516,7 @@ export function PhaseOneHud({
             <div className="flex items-end justify-between gap-2">
               <div className={`flex items-end gap-2 ${showMobileControls ? "mb-24 sm:mb-28" : ""}`}>
                 <CityMinimap
+                  cityId={hud.cityId}
                   dataRef={minimapRef}
                   onSelectDestination={onSelectWaypoint}
                 />

@@ -2,10 +2,12 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { Compass, Minus, Plus } from "lucide-react";
-import { HOOGHLY_RIVER, KOLKATA_SPEC } from "@/data/cities/kolkata";
-import { CityLandmark } from "@/data/cities/types";
+import { HOOGHLY_RIVER } from "@/data/cities/kolkata";
+import { CITY_MAP } from "@/data/cities/registry";
+import { CityId, CityLandmark } from "@/data/cities/types";
 
 export interface MinimapFrameData {
+  cityId: CityId;
   playerX: number;
   playerZ: number;
   playerYaw: number;
@@ -22,18 +24,22 @@ export interface MinimapFrameData {
 }
 
 interface CityMinimapProps {
+  cityId: CityId;
   dataRef: React.MutableRefObject<MinimapFrameData>;
   onSelectDestination: (landmark: CityLandmark | null) => void;
 }
 
 /**
- * High-performance canvas minimap with zoom controls, live traffic/AI dots,
- * Hooghly River & bridges, landmark pins, active route GPS line & destination picker.
+ * Dynamic canvas minimap supporting all 7 Indian cities:
+ * renders city-specific water (Hooghly, Arabian Sea, Bay of Bengal, Hussain Sagar),
+ * roads, bridges, landmarks, moving traffic, rival riders, and live GPS route line.
  */
-export function CityMinimap({ dataRef, onSelectDestination }: CityMinimapProps) {
+export function CityMinimap({ cityId, dataRef, onSelectDestination }: CityMinimapProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [zoom, setZoom] = useState(0.56); // px per meter
+  const [zoom, setZoom] = useState(0.54);
   const [destOpen, setDestOpen] = useState(false);
+
+  const citySpec = CITY_MAP[cityId] ?? CITY_MAP.kolkata;
 
   useEffect(() => {
     let raf = 0;
@@ -51,29 +57,40 @@ export function CityMinimap({ dataRef, onSelectDestination }: CityMinimapProps) 
       }
 
       const d = dataRef.current;
+      const spec = CITY_MAP[d.cityId] ?? CITY_MAP.kolkata;
       const cx = size * 0.5;
       const cy = size * 0.5;
 
-      // World -> Canvas mapping aligned to right-handed +Z forward (+X is left, -X is right)
+      // Aligned to right-handed +Z forward (+X is LEFT, -X is RIGHT)
       const toSX = (wx: number) => cx - (wx - d.playerX) * zoom;
       const toSY = (wz: number) => cy - (wz - d.playerZ) * zoom;
 
-      // Background turf
-      ctx.fillStyle = "#5f9d57";
+      // Background ground
+      ctx.fillStyle = spec.id === "jaipur" ? "#c27d6e" : "#5f9d57";
       ctx.fillRect(0, 0, size, size);
 
-      // Hooghly River (x ∈ [minX, maxX] -> inverted X left edge is maxX!)
-      ctx.fillStyle = "#2b82a1";
-      ctx.fillRect(toSX(HOOGHLY_RIVER.maxX), 0, HOOGHLY_RIVER.width * zoom, size);
+      // City-specific water geography
+      ctx.fillStyle = spec.palette.riverColor;
+      if (spec.id === "kolkata") {
+        ctx.fillRect(toSX(HOOGHLY_RIVER.maxX), 0, HOOGHLY_RIVER.width * zoom, size);
+      } else if (spec.id === "mumbai") {
+        ctx.fillRect(toSX(-92), 0, 260 * zoom, size);
+      } else if (spec.id === "chennai") {
+        ctx.fillRect(0, 0, Math.max(0, toSX(162)), size);
+      } else if (spec.id === "hyderabad") {
+        ctx.beginPath();
+        ctx.ellipse(toSX(0), toSY(0), 78 * zoom * 1.08, 78 * zoom * 0.9, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
-      // Roads from KOLKATA_SPEC
-      const nodeMap = new Map(KOLKATA_SPEC.nodes.map((n) => [n.id, n]));
+      // Roads & bridges
+      const nodeMap = new Map(spec.nodes.map((n) => [n.id, n]));
       ctx.lineCap = "round";
-      KOLKATA_SPEC.segments.forEach((seg) => {
+      spec.segments.forEach((seg) => {
         const a = nodeMap.get(seg.from);
         const b = nodeMap.get(seg.to);
         if (!a || !b) return;
-        ctx.strokeStyle = seg.isBridge ? "#cbd5e1" : "#374151";
+        ctx.strokeStyle = seg.isBridge ? "#e2e8f0" : "#374151";
         ctx.lineWidth = Math.max(4, seg.width * zoom * 0.65);
         ctx.beginPath();
         ctx.moveTo(toSX(a.x), toSY(a.z));
@@ -95,8 +112,8 @@ export function CityMinimap({ dataRef, onSelectDestination }: CityMinimapProps) 
         ctx.setLineDash([]);
       }
 
-      // Landmark pins
-      KOLKATA_SPEC.landmarks.forEach((lm) => {
+      // Landmarks
+      spec.landmarks.forEach((lm) => {
         const sx = toSX(lm.x);
         const sy = toSY(lm.z);
         if (sx < -8 || sx > size + 8 || sy < -8 || sy > size + 8) return;
@@ -110,14 +127,14 @@ export function CityMinimap({ dataRef, onSelectDestination }: CityMinimapProps) 
         ctx.stroke();
       });
 
-      // Normal AI traffic dots
-      ctx.fillStyle = "rgba(254, 240, 138, 0.8)";
+      // Moving AI traffic
+      ctx.fillStyle = "rgba(254, 240, 138, 0.85)";
       for (let i = 0; i < d.traffic.length; i++) {
         const t = d.traffic[i];
         ctx.fillRect(toSX(t.x) - 1.2, toSY(t.z) - 1.2, 2.4, 2.4);
       }
 
-      // Competitive AI riders
+      // Rival AI riders
       d.rivals.forEach((r) => {
         ctx.fillStyle = r.color;
         ctx.strokeStyle = "#ffffff";
@@ -145,7 +162,7 @@ export function CityMinimap({ dataRef, onSelectDestination }: CityMinimapProps) 
       ctx.fill();
       ctx.stroke();
 
-      // Player heading arrow at center (+yaw turns left = counter-clockwise on canvas!)
+      // Player heading arrow
       ctx.save();
       ctx.translate(cx, cy);
       ctx.rotate(-d.playerYaw);
@@ -171,11 +188,10 @@ export function CityMinimap({ dataRef, onSelectDestination }: CityMinimapProps) 
     <div className="pointer-events-auto relative flex flex-col items-start gap-1">
       <div className="relative overflow-hidden rounded-2xl border-[3px] border-[#16213e] bg-[#16213e] arcade-shadow">
         <canvas ref={canvasRef} className="block h-[132px] w-[132px] sm:h-[168px] sm:w-[168px]" />
-        <span className="pointer-events-none absolute left-1.5 top-1 rounded bg-[#16213e]/80 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-[#ffd166]">
-          Kolkata
+        <span className="pointer-events-none absolute left-1.5 top-1 rounded bg-[#16213e]/85 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-[#ffd166]">
+          {citySpec.name}
         </span>
 
-        {/* Zoom controls */}
         <div className="absolute right-1.5 top-1.5 flex flex-col gap-1">
           <button
             type="button"
@@ -188,14 +204,13 @@ export function CityMinimap({ dataRef, onSelectDestination }: CityMinimapProps) 
           <button
             type="button"
             aria-label="Zoom minimap out"
-            onClick={() => setZoom((z) => Math.max(0.26, z - 0.16))}
+            onClick={() => setZoom((z) => Math.max(0.24, z - 0.16))}
             className="flex h-5 w-5 items-center justify-center rounded border border-[#16213e] bg-[#fff8eb]/92 text-[#16213e]"
           >
             <Minus className="h-3 w-3 stroke-[3]" />
           </button>
         </div>
 
-        {/* Route destination picker button */}
         <button
           type="button"
           onClick={() => setDestOpen((v) => !v)}
@@ -207,9 +222,9 @@ export function CityMinimap({ dataRef, onSelectDestination }: CityMinimapProps) 
       </div>
 
       {destOpen && (
-        <div className="absolute bottom-[142px] sm:bottom-[178px] left-0 z-30 w-48 rounded-2xl border-[2.5px] border-[#16213e] bg-[#fff8eb] p-2 text-[11px] arcade-shadow">
+        <div className="absolute bottom-[142px] sm:bottom-[178px] left-0 z-30 w-52 rounded-2xl border-[2.5px] border-[#16213e] bg-[#fff8eb] p-2 text-[11px] arcade-shadow">
           <div className="mb-1 px-1 text-[9px] font-black uppercase tracking-wider text-[#16213e]/65">
-            Route to Landmark
+            Route to {citySpec.name} Landmark
           </div>
           <div className="max-h-44 overflow-y-auto space-y-0.5">
             <button
@@ -222,7 +237,7 @@ export function CityMinimap({ dataRef, onSelectDestination }: CityMinimapProps) 
             >
               Auto: Active Parcel
             </button>
-            {KOLKATA_SPEC.landmarks.map((lm) => (
+            {citySpec.landmarks.map((lm) => (
               <button
                 key={lm.id}
                 type="button"
