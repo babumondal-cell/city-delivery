@@ -111,7 +111,15 @@ export interface GroundSample {
   height: number;
   slopeX: number; // dh/dx
   slopeZ: number; // dh/dz
-  surface: "asphalt" | "plaza" | "sidewalk" | "ramp" | "turf";
+  surface: "asphalt" | "bridge" | "plaza" | "sidewalk" | "ramp" | "turf" | "water";
+}
+
+type GroundSamplerFn = (x: number, z: number) => GroundSample;
+let customGroundSampler: GroundSamplerFn | null = null;
+
+/** Allows active open-world city maps (like Kolkata with Howrah Bridge) to plug in analytic elevation. */
+export function setActiveGroundSampler(fn: GroundSamplerFn | null): void {
+  customGroundSampler = fn;
 }
 
 function sampleSingleRamp(
@@ -186,6 +194,7 @@ function distToLoopCenterline(x: number, z: number): number {
 
 /** Fast analytic height + surface query used by physics, wheels, shadows, and camera. */
 export function sampleGround(x: number, z: number): GroundSample {
+  if (customGroundSampler) return customGroundSampler(x, z);
   let height = 0;
   let slopeX = 0;
   let slopeZ = 0;

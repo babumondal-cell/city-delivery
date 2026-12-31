@@ -61,7 +61,7 @@ export interface ScooterState {
   actionCooldown: number;
 
   /** Current ground surface */
-  surface: "asphalt" | "plaza" | "sidewalk" | "ramp" | "turf";
+  surface: "asphalt" | "bridge" | "plaza" | "sidewalk" | "ramp" | "turf" | "water";
   isBraking: boolean;
   isReversing: boolean;
 }

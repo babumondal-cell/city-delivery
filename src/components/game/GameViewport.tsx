@@ -3,9 +3,17 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { DialogueEventId } from "@/data/audio/dialogueDefinitions";
 import { VoicePackId } from "@/data/audio/voicePacks";
-import { AudioSystemStatus, CityDeliveryEngine, HudSnapshot } from "@/systems/gameEngine";
+import { CityLandmark } from "@/data/cities/types";
+import { KOLKATA_SPEC } from "@/data/cities/kolkata";
+import {
+  AudioSystemStatus,
+  CityDeliveryEngine,
+  DiscoveryToast,
+  HudSnapshot,
+} from "@/systems/gameEngine";
 import { SubtitlePayload } from "@/systems/audio/DialogueController";
 import { TouchInputState } from "@/systems/input/inputManager";
+import { MinimapFrameData } from "@/components/city/CityMinimap";
 import { useGameStore } from "@/store/gameStore";
 import { loadCustomPortrait } from "@/utils/assetStorage";
 import { PhaseOneHud } from "@/components/ui/PhaseOneHud";
@@ -23,6 +31,32 @@ const INITIAL_HUD: HudSnapshot = {
   surface: "asphalt",
   actionActive: false,
   fps: 60,
+  parcel: {
+    holder: "none",
+    holderName: "Unclaimed",
+    pickupLandmark: KOLKATA_SPEC.landmarks[7],
+    dropLandmark: KOLKATA_SPEC.landmarks[1],
+    playerDeliveries: 0,
+    targetDeliveries: 3,
+    distanceToGoalM: 120,
+  },
+  cityName: "Kolkata",
+};
+
+const INITIAL_MINIMAP: MinimapFrameData = {
+  playerX: 0,
+  playerZ: -124,
+  playerYaw: 0,
+  traffic: [],
+  rivals: [],
+  parcelX: 0,
+  parcelZ: 0,
+  goalX: 0,
+  goalZ: 0,
+  holdingParcel: false,
+  routePoints: [],
+  discoveredIds: [],
+  waypointId: null,
 };
 
 const INITIAL_AUDIO_STATUS: AudioSystemStatus = {
@@ -37,8 +71,10 @@ const INITIAL_AUDIO_STATUS: AudioSystemStatus = {
 export function GameViewport() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<CityDeliveryEngine | null>(null);
+  const minimapRef = useRef<MinimapFrameData>(INITIAL_MINIMAP);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [subtitle, setSubtitle] = useState<SubtitlePayload | null>(null);
+  const [discovery, setDiscovery] = useState<DiscoveryToast | null>(null);
   const [audioStatus, setAudioStatus] = useState<AudioSystemStatus>(INITIAL_AUDIO_STATUS);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -72,7 +108,9 @@ export function GameViewport() {
         el,
         (snapshot) => setHud(snapshot),
         (sub) => setSubtitle(sub),
-        (status) => setAudioStatus(status)
+        (status) => setAudioStatus(status),
+        (toast) => setDiscovery(toast),
+        minimapRef
       );
       engineRef.current = engine;
     } catch (err) {
@@ -106,6 +144,10 @@ export function GameViewport() {
     engineRef.current?.triggerDialogueEvent("race_start", { force: true, packId });
   }, []);
 
+  const handleSelectWaypoint = useCallback((lm: CityLandmark | null) => {
+    engineRef.current?.setWaypoint(lm);
+  }, []);
+
   return (
     <main className="relative h-screen w-screen overflow-hidden bg-[#2b86d6]">
       <div
@@ -127,12 +169,15 @@ export function GameViewport() {
         <PhaseOneHud
           hud={hud}
           subtitle={subtitle}
+          discovery={discovery}
           audioStatus={audioStatus}
+          minimapRef={minimapRef}
           onStart={handleStart}
           onReset={handleReset}
           onTouchControl={handleTouchControl}
           onTestEvent={handleTestEvent}
           onTestVoice={handleTestVoice}
+          onSelectWaypoint={handleSelectWaypoint}
         />
       )}
     </main>

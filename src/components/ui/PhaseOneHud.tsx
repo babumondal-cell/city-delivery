@@ -5,6 +5,8 @@ import {
   Camera,
   Gauge,
   HelpCircle,
+  MapPin,
+  Package,
   Play,
   RotateCcw,
   SlidersHorizontal,
@@ -19,10 +21,12 @@ import {
   CAMERA_PRESETS,
 } from "@/data/scooterConfig";
 import { CHARACTER_MAP } from "@/data/characters";
+import { CITY_MAP } from "@/data/cities/registry";
+import { CityLandmark } from "@/data/cities/types";
 import { DialogueEventId } from "@/data/audio/dialogueDefinitions";
 import { VoicePackId } from "@/data/audio/voicePacks";
 import { getEffectiveCustomization, useGameStore } from "@/store/gameStore";
-import { AudioSystemStatus, HudSnapshot } from "@/systems/gameEngine";
+import { AudioSystemStatus, DiscoveryToast, HudSnapshot } from "@/systems/gameEngine";
 import { SubtitlePayload } from "@/systems/audio/DialogueController";
 import { TouchInputState } from "@/systems/input/inputManager";
 import { SpeedLines } from "./SpeedLines";
@@ -31,35 +35,45 @@ import { SubtitleBubble } from "./SubtitleBubble";
 import { AudioSettingsPanel } from "./AudioSettingsPanel";
 import { CharacterPortrait } from "./CharacterPortrait";
 import { GarageModal } from "@/components/garage/GarageModal";
+import { CitySelectionModal } from "@/components/city/CitySelectionModal";
+import { CityMinimap, MinimapFrameData } from "@/components/city/CityMinimap";
 
 interface PhaseOneHudProps {
   hud: HudSnapshot;
   subtitle: SubtitlePayload | null;
+  discovery: DiscoveryToast | null;
   audioStatus: AudioSystemStatus;
+  minimapRef: React.MutableRefObject<MinimapFrameData>;
   onStart: () => void;
   onReset: () => void;
   onTouchControl: (key: keyof TouchInputState, pressed: boolean) => void;
   onTestEvent: (eventId: DialogueEventId) => void;
   onTestVoice: (packId: VoicePackId) => void;
+  onSelectWaypoint: (lm: CityLandmark | null) => void;
 }
 
 const SURFACE_LABEL: Record<HudSnapshot["surface"], string> = {
   asphalt: "Road",
-  plaza: "Bazaar Plaza",
+  bridge: "Bridge",
+  plaza: "Plaza",
   ramp: "Jump Ramp",
   sidewalk: "Sidewalk",
-  turf: "Grass",
+  turf: "Garden",
+  water: "River",
 };
 
 export function PhaseOneHud({
   hud,
   subtitle,
+  discovery,
   audioStatus,
+  minimapRef,
   onStart,
   onReset,
   onTouchControl,
   onTestEvent,
   onTestVoice,
+  onSelectWaypoint,
 }: PhaseOneHudProps) {
   const mode = useGameStore((s) => s.mode);
   const cameraPreset = useGameStore((s) => s.cameraPreset);
@@ -71,6 +85,9 @@ export function PhaseOneHud({
   const showFps = useGameStore((s) => s.showFps);
   const showAudioSettings = useGameStore((s) => s.showAudioSettings);
   const showGarage = useGameStore((s) => s.showGarage);
+  const showCitySelection = useGameStore((s) => s.showCitySelection);
+  const selectedCityId = useGameStore((s) => s.selectedCityId);
+  const photoMode = useGameStore((s) => s.photoMode);
   const selectedCharacterId = useGameStore((s) => s.selectedCharacterId);
   const customizations = useGameStore((s) => s.customizations);
   const customPortraitUrl = useGameStore((s) => s.customPortraitUrl);
@@ -86,9 +103,13 @@ export function PhaseOneHud({
   const setShowAudioSettings = useGameStore((s) => s.setShowAudioSettings);
   const toggleGarage = useGameStore((s) => s.toggleGarage);
   const setShowGarage = useGameStore((s) => s.setShowGarage);
+  const toggleCitySelection = useGameStore((s) => s.toggleCitySelection);
+  const setShowCitySelection = useGameStore((s) => s.setShowCitySelection);
+  const setPhotoMode = useGameStore((s) => s.setPhotoMode);
 
   const activeSpec = CHARACTER_MAP[selectedCharacterId] ?? CHARACTER_MAP.raju_rush;
   const activeCustom = getEffectiveCustomization(activeSpec.id, customizations);
+  const activeCity = CITY_MAP[selectedCityId] ?? CITY_MAP.kolkata;
 
   const radius = 44;
   const arcLen = Math.PI * 1.4 * radius;
@@ -122,15 +143,64 @@ export function PhaseOneHud({
         onTestVoice={onTestVoice}
       />
 
-      {mode === "menu" ? (
+      <CitySelectionModal
+        open={showCitySelection}
+        onClose={() => setShowCitySelection(false)}
+      />
+
+      {/* Landmark Discovery Toast */}
+      {discovery && !photoMode && (
+        <div
+          key={discovery.id}
+          className="pointer-events-none fixed left-1/2 top-16 sm:top-18 z-30 w-[min(92vw,390px)] -translate-x-1/2 rounded-2xl border-[3px] border-[#16213e] bg-[#16213e]/94 px-4 py-2.5 text-[#fff8eb] arcade-shadow"
+        >
+          <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-[#ffd166]">
+            <span>Discovered · {discovery.name}</span>
+            <span className="rounded bg-[#2ecc71] px-1.5 py-0.5 text-[#16213e]">
+              +{discovery.rewardCoins}c
+            </span>
+          </div>
+          {discovery.localName && (
+            <div className="text-[11px] font-bold text-[#38bdf8]">{discovery.localName}</div>
+          )}
+          <p className="mt-0.5 text-[11px] font-semibold text-white/85 leading-snug">
+            {discovery.description}
+          </p>
+        </div>
+      )}
+
+      {/* Optional clean Photo Mode exit pill */}
+      {photoMode && (
+        <div className="fixed right-4 top-4 z-40 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setPhotoMode(false)}
+            className="arcade-btn rounded-full border-[3px] border-[#16213e] bg-[#ffd166] px-4 py-1.5 font-display text-xs font-black uppercase text-[#16213e] arcade-shadow"
+          >
+            Exit Photo Mode
+          </button>
+        </div>
+      )}
+
+      {photoMode ? null : mode === "menu" ? (
         <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-5 sm:p-8">
           <div className="flex items-start justify-between gap-2">
             <div className="pointer-events-auto inline-flex items-center gap-2 rounded-full border-[3px] border-[#16213e] bg-[#fff8eb]/95 px-4 py-1.5 text-xs font-extrabold uppercase tracking-wider text-[#16213e] arcade-shadow">
               <span className="h-2.5 w-2.5 rounded-full bg-[#2ecc71]" />
-              Phase 1 · {activeSpec.name}
+              {activeCity.name} · {activeSpec.name}
             </div>
 
             <div className="pointer-events-auto flex items-center gap-2">
+              <button
+                type="button"
+                onClick={toggleCitySelection}
+                aria-label="Select City"
+                className="arcade-btn flex h-11 items-center gap-1.5 rounded-full border-[3px] border-[#16213e] bg-[#38bdf8] px-4 text-xs font-black uppercase text-[#16213e] arcade-shadow"
+              >
+                <MapPin className="h-4 w-4 stroke-[2.6]" />
+                <span>Cities</span>
+              </button>
+
               <button
                 type="button"
                 onClick={toggleGarage}
@@ -242,6 +312,25 @@ export function PhaseOneHud({
 
                 <button
                   type="button"
+                  onClick={toggleCitySelection}
+                  title="Select Indian City"
+                  className="pointer-events-auto arcade-btn flex h-9 items-center gap-1 rounded-xl border-[2.5px] border-[#16213e] bg-[#38bdf8] px-2.5 text-xs font-black uppercase text-[#16213e] arcade-shadow"
+                >
+                  <MapPin className="h-3.5 w-3.5 stroke-[2.5]" />
+                  <span className="hidden sm:inline">{activeCity.name}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setPhotoMode(true)}
+                  title="Landmark Photo Mode"
+                  className="pointer-events-auto arcade-btn hidden sm:flex h-9 w-9 items-center justify-center rounded-xl border-[2.5px] border-[#16213e] bg-[#fff8eb]/95 text-[#16213e] arcade-shadow"
+                >
+                  <Camera className="h-4 w-4 stroke-[2.5]" />
+                </button>
+
+                <button
+                  type="button"
                   onClick={onReset}
                   title="Reset scooter (R)"
                   className="pointer-events-auto arcade-btn flex h-9 items-center gap-1.5 rounded-xl border-[2.5px] border-[#16213e] bg-[#fff8eb]/95 px-2.5 text-xs font-extrabold text-[#16213e] arcade-shadow"
@@ -307,8 +396,28 @@ export function PhaseOneHud({
                 </button>
               </div>
 
-              {/* Camera Zoom Preset + Distance */}
+              {/* Parcel Objective Chip + Camera Zoom Preset */}
               <div className="pointer-events-auto flex flex-col items-end gap-1.5">
+                <div className="flex items-center gap-2 rounded-xl border-[2.5px] border-[#16213e] bg-[#16213e]/92 px-3 py-1 text-[11px] font-bold text-[#fff8eb] arcade-shadow">
+                  <Package
+                    className={`h-4 w-4 shrink-0 ${
+                      hud.parcel.holder === "player" ? "text-[#22c55e]" : "text-[#ff9f1c]"
+                    }`}
+                  />
+                  <div className="leading-tight text-right">
+                    <div className="text-[10px] font-black uppercase tracking-wide text-[#ffd166]">
+                      {hud.parcel.holder === "player"
+                        ? `Drop: ${hud.parcel.dropLandmark.name}`
+                        : hud.parcel.holder === "none"
+                        ? `Pickup: ${hud.parcel.pickupLandmark.name}`
+                        : `Steal from ${hud.parcel.holderName}!`}
+                    </div>
+                    <div className="text-[10px] text-white/80">
+                      {hud.parcel.distanceToGoalM}m · Delivered {hud.parcel.playerDeliveries}/{hud.parcel.targetDeliveries}
+                    </div>
+                  </div>
+                </div>
+
                 <button
                   type="button"
                   onClick={cycleCameraPreset}
@@ -362,29 +471,33 @@ export function PhaseOneHud({
               )}
             </div>
 
-            {/* Bottom Row */}
+            {/* Bottom Row: Live Minimap + Desktop Hints | Speedometer */}
             <div className="flex items-end justify-between gap-2">
-              {showControlsGuide && !showMobileControls ? (
-                <div className="hidden sm:flex flex-wrap items-center gap-1.5 rounded-2xl border-[2.5px] border-[#16213e] bg-[#fff8eb]/88 px-3 py-2 text-[11px] font-extrabold text-[#16213e] backdrop-blur-sm arcade-shadow">
-                  {[
-                    ["WASD / ↑↓←→", "Steer"],
-                    ["Shift", "Drift"],
-                    ["Space", "Horn"],
-                    ["V", "Zoom"],
-                    ["Drag", "Look"],
-                    ["R", "Reset"],
-                  ].map(([k, lbl]) => (
-                    <span key={k} className="inline-flex items-center gap-1 mr-1">
-                      <kbd className="rounded bg-[#16213e] px-1.5 py-0.5 text-[10px] font-black text-[#ffd166]">
-                        {k}
-                      </kbd>
-                      <span>{lbl}</span>
-                    </span>
-                  ))}
-                </div>
-              ) : (
-                <div />
-              )}
+              <div className={`flex items-end gap-2 ${showMobileControls ? "mb-24 sm:mb-28" : ""}`}>
+                <CityMinimap
+                  dataRef={minimapRef}
+                  onSelectDestination={onSelectWaypoint}
+                />
+
+                {showControlsGuide && !showMobileControls && (
+                  <div className="hidden lg:flex flex-wrap items-center gap-1.5 rounded-2xl border-[2.5px] border-[#16213e] bg-[#fff8eb]/88 px-3 py-2 text-[11px] font-extrabold text-[#16213e] backdrop-blur-sm arcade-shadow">
+                    {[
+                      ["WASD", "Drive"],
+                      ["Shift", "Drift"],
+                      ["Space", "Horn"],
+                      ["V", "Zoom"],
+                      ["R", "Reset"],
+                    ].map(([k, lbl]) => (
+                      <span key={k} className="inline-flex items-center gap-1 mr-1">
+                        <kbd className="rounded bg-[#16213e] px-1.5 py-0.5 text-[10px] font-black text-[#ffd166]">
+                          {k}
+                        </kbd>
+                        <span>{lbl}</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
 
               <div
                 className={`flex flex-col items-end gap-1.5 ${

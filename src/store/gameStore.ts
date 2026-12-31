@@ -18,6 +18,7 @@ import {
   ScooterUpgrades,
   UPGRADE_COSTS,
 } from "@/data/characters";
+import { CityId } from "@/data/cities/types";
 import { ModelInspectionReport } from "@/utils/uploadValidator";
 import { clamp } from "@/utils/math";
 
@@ -62,6 +63,10 @@ interface PersistedSave {
   customPortraitMeta: CustomPortraitMeta | null;
   customModelMeta: CustomModelMeta | null;
   useCustomModelInRace: boolean;
+
+  // City progression
+  selectedCityId: CityId;
+  discoveredLandmarks: string[];
 }
 
 const DEFAULT_UPGRADES: Record<ScooterModelId, ScooterUpgrades> = {
@@ -91,6 +96,9 @@ const DEFAULT_SAVE: PersistedSave = {
   customPortraitMeta: null,
   customModelMeta: null,
   useCustomModelInRace: false,
+
+  selectedCityId: "kolkata",
+  discoveredLandmarks: [],
 };
 
 function loadSave(): PersistedSave {
@@ -145,6 +153,8 @@ function persistSave(s: GameStoreState): void {
     customPortraitMeta: s.customPortraitMeta,
     customModelMeta: s.customModelMeta,
     useCustomModelInRace: s.useCustomModelInRace,
+    selectedCityId: s.selectedCityId,
+    discoveredLandmarks: s.discoveredLandmarks,
   };
   try {
     window.localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
@@ -171,6 +181,8 @@ interface GameStoreState extends PersistedSave {
   showFps: boolean;
   showAudioSettings: boolean;
   showGarage: boolean;
+  showCitySelection: boolean;
+  photoMode: boolean;
   /** Runtime object URL created from IndexedDB portrait blob (not serialized) */
   customPortraitUrl: string | null;
   /** Bump counter to signal engine when IndexedDB custom model changes */
@@ -218,6 +230,11 @@ interface GameStoreState extends PersistedSave {
   toggleAudioSettings: () => void;
   setShowGarage: (show: boolean) => void;
   toggleGarage: () => void;
+  setShowCitySelection: (show: boolean) => void;
+  toggleCitySelection: () => void;
+  setPhotoMode: (enabled: boolean) => void;
+  selectCity: (id: CityId) => void;
+  markLandmarkDiscovered: (landmarkId: string, rewardCoins: number) => boolean;
 }
 
 export const useGameStore = create<GameStoreState>((set, get) => ({
@@ -230,6 +247,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   showFps: false,
   showAudioSettings: false,
   showGarage: false,
+  showCitySelection: false,
+  photoMode: false,
   customPortraitUrl: null,
   customModelRevision: 0,
 
@@ -412,4 +431,21 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   toggleAudioSettings: () => set((s) => ({ showAudioSettings: !s.showAudioSettings })),
   setShowGarage: (showGarage) => set({ showGarage }),
   toggleGarage: () => set((s) => ({ showGarage: !s.showGarage })),
+  setShowCitySelection: (showCitySelection) => set({ showCitySelection }),
+  toggleCitySelection: () => set((s) => ({ showCitySelection: !s.showCitySelection })),
+  setPhotoMode: (photoMode) => set({ photoMode }),
+  selectCity: (selectedCityId) => {
+    set({ selectedCityId });
+    persistSave(get());
+  },
+  markLandmarkDiscovered: (landmarkId, rewardCoins) => {
+    const s = get();
+    if (s.discoveredLandmarks.includes(landmarkId)) return false;
+    set({
+      discoveredLandmarks: [...s.discoveredLandmarks, landmarkId],
+      coins: s.coins + rewardCoins,
+    });
+    persistSave(get());
+    return true;
+  },
 }));
