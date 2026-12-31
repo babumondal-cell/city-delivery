@@ -1,7 +1,18 @@
 {
-  "version": 4,
-  "voiceSource": "11 user-uploaded Hindi meme MP3 clips (public/audio/memes/hindi/) + optional regional packs",
+  "version": 6,
+  "voiceSource": "22 user-uploaded Hindi & Bengali meme MP3 clips (public/audio/memes/) + optional regional packs",
   "installedFiles": [
+    "/audio/memes/hindi/cartoon-running-sound.mp3",
+    "/audio/memes/hindi/majboor.mp3",
+    "/audio/memes/hindi/jaldi-waha-se-hato.mp3",
+    "/audio/memes/hindi/sholay-jiska-koi-nahi-hota-uska-bhagwan.mp3",
+    "/audio/memes/hindi/kya-bola-tune.mp3",
+    "/audio/memes/hindi/khatam-tata-rahul-gandhi.mp3",
+    "/audio/memes/hindi/sholay-joh-dar-gaya-woh-mar-gaya.mp3",
+    "/audio/memes/hindi/bakchodi-mat-karo.mp3",
+    "/audio/memes/hindi/band-karo.mp3",
+    "/audio/memes/hindi/ruko-zara-sabar-karo.mp3",
+    "/audio/memes/bengali/khelaa-hobee.mp3",
     "/audio/memes/hindi/bolo-zubaan-kesari-ajay-devgan-made-with-Voicemod.mp3",
     "/audio/memes/hindi/hindi-meme---cheating-karta-hai-tu-made-with-Voicemod.mp3",
     "/audio/memes/hindi/hindi-meme---gajab-bejjati-hai-made-with-Voicemod.mp3",
@@ -288,7 +299,18 @@
     "/audio/memes/hindi/jalwa-hai-hamara-meme-audio-download-mp3-pagalworld-made-with-Voicemod.mp3",
     "/audio/memes/hindi/kon-he-ya-log-made-with-Voicemod.mp3",
     "/audio/memes/hindi/laude-ne-bhojyam-made-with-Voicemod.mp3",
-    "/audio/memes/hindi/tejashwi-log-made-with-Voicemod.mp3"
+    "/audio/memes/hindi/tejashwi-log-made-with-Voicemod.mp3",
+    "/audio/memes/bengali/khelaa-hobee.mp3",
+    "/audio/memes/hindi/cartoon-running-sound.mp3",
+    "/audio/memes/hindi/majboor.mp3",
+    "/audio/memes/hindi/jaldi-waha-se-hato.mp3",
+    "/audio/memes/hindi/sholay-jiska-koi-nahi-hota-uska-bhagwan.mp3",
+    "/audio/memes/hindi/kya-bola-tune.mp3",
+    "/audio/memes/hindi/khatam-tata-rahul-gandhi.mp3",
+    "/audio/memes/hindi/sholay-joh-dar-gaya-woh-mar-gaya.mp3",
+    "/audio/memes/hindi/bakchodi-mat-karo.mp3",
+    "/audio/memes/hindi/band-karo.mp3",
+    "/audio/memes/hindi/ruko-zara-sabar-karo.mp3"
   ],
   "missingUploads": [
     {

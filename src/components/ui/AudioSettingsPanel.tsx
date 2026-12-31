@@ -188,6 +188,15 @@ function AudioSettingsPanelInner({
               <span className="font-display text-sm font-black text-[#16213e]">
                 {rec.title}
               </span>
+              <span
+                className={`rounded px-1.5 py-0.5 text-[9px] font-black uppercase ${
+                  rec.language === "bn"
+                    ? "bg-[#16a34a]/25 text-[#14532d]"
+                    : "bg-[#ff9f1c]/25 text-[#7c2d12]"
+                }`}
+              >
+                {rec.language === "bn" ? "Bengali" : "Hindi"}
+              </span>
               {rec.missing ? (
                 <span className="rounded bg-[#e53935] px-1.5 py-0.5 text-[9px] font-black uppercase text-white">
                   Missing Upload
@@ -445,9 +454,9 @@ function AudioSettingsPanelInner({
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#15803d]" />
           <div>
             <span className="font-black">
-              {installedMemes.length} uploaded Hindi meme MP3s ready ({enabledMemes.length} enabled in gameplay).
+              {installedMemes.length} uploaded Hindi/Bengali meme MP3s ready ({enabledMemes.length} enabled in gameplay).
             </span>{" "}
-            Playing direct MP3 files from <code className="rounded bg-white/75 px-1">public/audio/memes/hindi/</code> — zero TTS replacement.
+            Playing direct MP3 files from <code className="rounded bg-white/75 px-1">public/audio/memes/</code> — zero TTS replacement.
             {missingMemes.length > 0 && (
               <span className="block mt-0.5 text-[#b91c1c]">
                 Note: <strong>{missingMemes[0].filename}</strong> was missing from the upload batch (slot #6 was a duplicate of <code>wah-kya-scene-hai</code>).
